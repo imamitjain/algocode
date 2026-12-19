@@ -1,0 +1,42 @@
+/* ============================================================
+   severity.css — Edge-case Severity Badges
+   ============================================================ */
+
+.severity {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.015em;
+  line-height: 1.25;
+  padding: 2px 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.severity.bug {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 28%, transparent);
+}
+
+.severity.subtle {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 28%, transparent);
+}
+
+.severity.tip {
+  background: var(--ok-soft);
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 28%, transparent);
+}
+
+.severity.completeness {
+  background: var(--accent-soft);
+  color: var(--accent2);
+  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+}

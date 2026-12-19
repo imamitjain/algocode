@@ -1,0 +1,4223 @@
+<div class="cards-grid">
+
+<!-- ==================== MATH UTILITIES ==================== -->
+<div class="section-title" id="sec-math"><span class="icon">&#129518;</span> Math Utilities</div>
+<p class="section-intro">Rust gives every integer type an explicit width (<code>i32</code>, <code>i64</code>, <code>u64</code>) plus pointer-sized <code>usize</code> / <code>isize</code> for indexing. Unlike C++, integer overflow is never undefined behavior: debug builds <b>panic</b>, and release builds <b>wrap</b> in two&rsquo;s complement. Use <code>checked_*</code>, <code>saturating_*</code>, and <code>wrapping_*</code> to make overflow behavior explicit.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b>Integer limits &amp; overflow semantics</b>: every primitive exposes <code>::MIN</code> and <code>::MAX</code> associated constants.
+<ul>
+<li><code>i32::MAX</code> = 2,147,483,647 (2<sup>31</sup>&minus;1) &nbsp;|&nbsp; <code>i32::MIN</code> = &minus;2,147,483,648 (&minus;2<sup>31</sup>)</li>
+<li><code>i64::MAX</code> = 9.22&times;10<sup>18</sup> (2<sup>63</sup>&minus;1) &nbsp;|&nbsp; <code>u64::MAX</code> = 1.84&times;10<sup>19</sup> (2<sup>64</sup>&minus;1)</li>
+<li><code>usize</code> / <code>isize</code> are 64-bit on 64-bit targets (32-bit on 32-bit/WASM). All slice and <code>Vec</code> indexing requires <code>usize</code>.</li>
+<li>Debug builds panic on overflow (including <code>0usize - 1</code>); release builds silently wrap. Never rely on implicit wrapping: call <code>wrapping_*</code> or <code>checked_*</code>.</li>
+</ul>
+<b>Safe infinity for DP / shortest path</b>: never add to <code>i32::MAX</code> or <code>i64::MAX</code> directly.
+<ul>
+<li><code>const INF: i32 = 1_000_000_000;</code> (<code>INF + INF</code> fits in <code>i32</code>)</li>
+<li><code>const LINF: i64 = i64::MAX / 4;</code> (or <code>1_000_000_000_000_000_000i64</code>) for 64-bit DP / Dijkstra; still guard <code>dist[u] &lt; LINF</code> before relaxing negative edges.</li>
+</ul>
+<b><code>i32::MIN.abs()</code> overflow trap</b>: <code>-i32::MIN</code> does not fit in <code>i32</code>, so <code>i32::MIN.abs()</code> panics in debug and wraps back to <code>i32::MIN</code> in release. Use <code>x.unsigned_abs()</code> (returns <code>u32</code>) or widen to <code>i64</code> first.
+<br><br><b>Negative modulo</b>: <code>%</code> keeps the dividend&rsquo;s sign (<code>-7 % 3 == -1</code>). Use <code>a.rem_euclid(m)</code> and <code>a.div_euclid(m)</code> for always-non-negative Euclidean modulo (<code>(-7i32).rem_euclid(3) == 2</code>).
+<br><br><b>Integer square root</b>: <code>u64::isqrt</code> / <code>usize::isqrt</code> stabilized in Rust 1.84. On Rust 1.80&ndash;1.83, use exact Newton&rsquo;s method or binary search rather than <code>(n as f64).sqrt()</code>, which loses precision above 2<sup>53</sup>.
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Data Type Limits</span>
+</div>
+<div class="card-body">
+<table class="ctable ctable-cmp">
+<thead><tr><th>Type</th><th>Size</th><th>Min</th><th>Max</th><th>Constants</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="5">Integer Types</td></tr>
+<tr><td><code>bool</code></td><td>1 byte</td><td><code>false</code></td><td><code>true</code></td><td></td></tr>
+<tr><td><code>i8</code> / <code>u8</code></td><td>1 byte</td><td>&minus;128 / 0</td><td>127 / 255</td><td><code>i8::MIN</code>, <code>u8::MAX</code></td></tr>
+<tr><td><code>i16</code> / <code>u16</code></td><td>2 bytes</td><td>&minus;32,768 / 0</td><td>32,767 / 65,535</td><td><code>i16::MIN</code>, <code>u16::MAX</code></td></tr>
+<tr><td><code>i32</code> / <code>u32</code></td><td>4 bytes</td><td>&minus;2<sup>31</sup> / 0</td><td>2<sup>31</sup>&minus;1 / 2<sup>32</sup>&minus;1</td><td><code>i32::MIN</code>, <code>u32::MAX</code></td></tr>
+<tr><td><code>i64</code> / <code>u64</code></td><td>8 bytes</td><td>&minus;2<sup>63</sup> / 0</td><td>2<sup>63</sup>&minus;1 / 2<sup>64</sup>&minus;1</td><td><code>i64::MIN</code>, <code>u64::MAX</code></td></tr>
+<tr><td><code>i128</code> / <code>u128</code></td><td>16 bytes</td><td>&minus;2<sup>127</sup> / 0</td><td>2<sup>127</sup>&minus;1 / 2<sup>128</sup>&minus;1</td><td><code>i128::MIN</code>, <code>u128::MAX</code></td></tr>
+<tr><td><code>isize</code> / <code>usize</code></td><td>4/8 bytes</td><td>&minus;2<sup>63</sup> / 0 (64-bit)</td><td>2<sup>63</sup>&minus;1 / 2<sup>64</sup>&minus;1 (64-bit)</td><td><code>isize::MIN</code>, <code>usize::MAX</code></td></tr>
+<tr class="grp"><td colspan="5">Floating-Point Types</td></tr>
+<tr><td><code>f32</code></td><td>4 bytes</td><td>&minus;3.40282&times;10<sup>38</sup></td><td>3.40282&times;10<sup>38</sup></td><td><code>f32::MIN</code> / <code>f32::MAX</code></td></tr>
+<tr><td><code>f64</code></td><td>8 bytes</td><td>&minus;1.79769&times;10<sup>308</sup></td><td>1.79769&times;10<sup>308</sup></td><td><code>f64::MIN</code> / <code>f64::MAX</code></td></tr>
+</tbody>
+</table>
+<div class="note" style="margin-top:8px">
+<code>u128</code> / <code>i128</code> are built-in and ideal for overflow-free intermediate products (e.g., 64-bit modular multiplication <code>(a as u128 * b as u128 % m as u128) as u64</code>).
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Operations &amp; Time Complexity</span>
+</div>
+<div class="card-body">
+<table class="ctable ctable-cmp">
+<thead><tr><th>Category</th><th>Operation</th><th>Time</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="3">Comparison &amp; Absolute Value</td></tr>
+<tr><td>Min / Max</td><td><code>a.min(b)</code>, <code>a.max(b)</code></td><td class="tc-1">O(1)<span class="cmt">Ord trait (or f64::min)</span></td></tr>
+<tr><td>Clamp</td><td><code>x.clamp(lo, hi)</code></td><td class="tc-1">O(1)<span class="cmt">panics if lo &gt; hi</span></td></tr>
+<tr><td>Absolute (signed)</td><td><code>x.abs()</code></td><td class="tc-1">O(1)<span class="cmt">overflows on MIN</span></td></tr>
+<tr><td>Unsigned absolute</td><td><code>x.unsigned_abs()</code></td><td class="tc-1">O(1)<span class="cmt">safe for MIN; returns uN</span></td></tr>
+<tr><td>Absolute difference</td><td><code>a.abs_diff(b)</code></td><td class="tc-1">O(1)<span class="cmt">never overflows; returns uN</span></td></tr>
+<tr class="grp"><td colspan="3">Overflow-Explicit Arithmetic</td></tr>
+<tr><td>Checked</td><td><code>a.checked_add(b)</code>, <code>checked_sub</code>, <code>checked_mul</code>, <code>checked_div</code></td><td class="tc-1">O(1)<span class="cmt">returns Option&lt;T&gt;</span></td></tr>
+<tr><td>Saturating</td><td><code>a.saturating_add(b)</code>, <code>saturating_sub</code>, <code>saturating_mul</code></td><td class="tc-1">O(1)<span class="cmt">clamps to MIN / MAX</span></td></tr>
+<tr><td>Wrapping</td><td><code>a.wrapping_add(b)</code>, <code>wrapping_sub</code>, <code>wrapping_neg</code></td><td class="tc-1">O(1)<span class="cmt">two&rsquo;s complement wrap</span></td></tr>
+<tr><td>Overflowing</td><td><code>a.overflowing_add(b)</code>, <code>overflowing_mul</code></td><td class="tc-1">O(1)<span class="cmt">returns (T, bool)</span></td></tr>
+<tr class="grp"><td colspan="3">Division &amp; Modulo</td></tr>
+<tr><td>Euclidean div / rem</td><td><code>a.div_euclid(b)</code>, <code>a.rem_euclid(b)</code></td><td class="tc-1">O(1)<span class="cmt">rem always in 0..|b|</span></td></tr>
+<tr><td>Ceiling division</td><td><code>a.div_ceil(b)</code></td><td class="tc-1">O(1)<span class="cmt">unsigned only (1.73+)</span></td></tr>
+<tr class="grp"><td colspan="3">Powers, Roots &amp; Logarithms</td></tr>
+<tr><td>Integer power</td><td><code>base.pow(exp)</code>, <code>base.checked_pow(exp)</code></td><td class="tc-logn">O(log exp)<span class="cmt">exp is u32</span></td></tr>
+<tr><td>Integer log2 / log10</td><td><code>x.ilog2()</code>, <code>x.ilog10()</code>, <code>x.ilog(b)</code></td><td class="tc-1">O(1)<span class="cmt">panics if x &lt;= 0</span></td></tr>
+<tr><td>Integer sqrt</td><td><code>x.isqrt()</code></td><td class="tc-1">O(1)<span class="cmt">Rust 1.84+; else Newton</span></td></tr>
+<tr><td>Float sqrt / cbrt / pow</td><td><code>x.sqrt()</code>, <code>x.cbrt()</code>, <code>x.powf(e)</code>, <code>x.powi(n)</code></td><td class="tc-1">O(1)<span class="cmt">f32 / f64</span></td></tr>
+<tr class="grp"><td colspan="3">Float Rounding &amp; Predicates</td></tr>
+<tr><td>Floor / Ceil / Round</td><td><code>x.floor()</code>, <code>x.ceil()</code>, <code>x.round()</code>, <code>x.trunc()</code></td><td class="tc-1">O(1)<span class="cmt">returns float</span></td></tr>
+<tr><td>Special values</td><td><code>f64::INFINITY</code>, <code>x.is_nan()</code>, <code>x.is_finite()</code></td><td class="tc-1">O(1)</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Overflow-Safe Arithmetic, Ceil Division &amp; Negative Modulo</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// --- Min, max, clamp, distance ---
+let hi = 3i32.max(7);                         // 7
+let lo = 3i32.min(7);                         // 3
+let clamped = 15i32.clamp(0, 10);             // 10
+let dist: usize = 3usize.abs_diff(10);        // 7 (no underflow!)
+
+// --- Overflow-explicit arithmetic ---
+let sum: Option&lt;i32&gt; = i32::MAX.checked_add(1);    // None
+let clamped_sub: usize = 0usize.saturating_sub(1); // 0
+let wrapped: u32 = 0u32.wrapping_sub(1);           // u32::MAX
+let (val, did_overflow) = i32::MAX.overflowing_mul(2);
+
+// --- Safe infinity for DP / shortest path ---
+const INF: i32 = 1_000_000_000;               // INF + INF fits in i32
+const LINF: i64 = i64::MAX / 4;               // safe for 64-bit DP
+
+// --- Ceiling division (no floats, no a + b - 1 overflow) ---
+let cdiv = 7usize.div_ceil(3);                // 3  (unsigned, Rust 1.73+)
+// For positive signed i64 (when a + b - 1 cannot overflow):
+let cdiv_signed = (a + b - 1) / b;
+
+// --- Negative modulo (Euclidean vs truncated %) ---
+let rem_trunc = -7 % 3;                       // -1 (keeps sign of -7)
+let rem_pos = (-7i32).rem_euclid(3);          // 2  (always in 0..3)
+let quot_euc = (-7i32).div_euclid(3);         // -3 (-7 == -3 * 3 + 2)
+
+// --- Integer powers &amp; logarithms ---
+let p: i64 = 2i64.pow(10);                    // 1024 (exp must be u32)
+let bits: u32 = 1000u32.ilog2() + 1;          // 10 bits needed
+let digits: u32 = 9999u32.ilog10() + 1;       // 4 digits (panics if 0!)
+
+// --- Float rounding ---
+let f = 2.7f64.floor();                       // 2.0
+let c = 2.1f64.ceil();                        // 3.0
+let r = 2.5f64.round();                       // 3.0 (half away from 0)</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">GCD, LCM, Integer Sqrt, isPrime &amp; modPow</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Rust stdlib has no built-in gcd/lcm; implement iteratively.
+fn gcd(mut a: u64, mut b: u64) -&gt; u64 {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a
+}
+
+// Divide before multiplying to avoid intermediate overflow.
+fn lcm(a: u64, b: u64) -&gt; u64 {
+    if a == 0 || b == 0 {
+        return 0;
+    }
+    (a / gcd(a, b)) * b
+}
+
+// Exact floor(sqrt(n)) for all u64 (Rust 1.84+ also provides n.isqrt()).
+fn isqrt_u64(n: u64) -&gt; u64 {
+    if n &lt; 2 {
+        return n;
+    }
+    let mut x = 1u64 &lt;&lt; ((64 - n.leading_zeros()).div_ceil(2));
+    loop {
+        let next = (x + n / x) / 2;
+        if next &gt;= x {
+            return x;
+        }
+        x = next;
+    }
+}
+
+// Trial division O(sqrt(n)); i &lt;= n / i prevents i * i overflow.
+fn is_prime(n: u64) -&gt; bool {
+    if n &lt; 2 {
+        return false;
+    }
+    if n % 2 == 0 {
+        return n == 2;
+    }
+    let mut i = 3u64;
+    while i &lt;= n / i {
+        if n % i == 0 {
+            return false;
+        }
+        i += 2;
+    }
+    true
+}
+
+// Modular exponentiation O(log exp); u128 prevents overflow for any u64 mod.
+const MOD: u64 = 1_000_000_007;
+
+fn mod_pow(mut base: u64, mut exp: u64, m: u64) -&gt; u64 {
+    if m == 1 {
+        return 0;
+    }
+    let mut res = 1u128;
+    let m128 = m as u128;
+    base %= m;
+    let mut b = base as u128;
+    while exp &gt; 0 {
+        if (exp &amp; 1) == 1 {
+            res = (res * b) % m128;
+        }
+        b = (b * b) % m128;
+        exp &gt;&gt;= 1;
+    }
+    res as u64
+}</code></pre>
+</div>
+</div>
+
+<!-- Math — Edge Cases -->
+<div class="card">
+<div class="card-header">
+  <span class="card-title">i32::MIN.abs() overflows</span>
+  <span class="severity bug">Overflow</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// BAD: -i32::MIN = 2^31 does not fit in i32!
+let x = i32::MIN;
+let a = x.abs();              // panics in debug; returns i32::MIN in release!
+let b = -x;                   // same overflow!
+
+// GOOD: unsigned_abs() returns u32 and never overflows
+let ok_u32: u32 = x.unsigned_abs();        // 2_147_483_648u32
+
+// GOOD: widen to i64 before abs()
+let ok_i64: i64 = (x as i64).abs();        // 2_147_483_648i64
+
+// GOOD: saturating_abs() clamps to i32::MAX if approximate is fine
+let sat: i32 = x.saturating_abs();         // 2_147_483_647i32</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">usize subtraction underflow (0usize - 1)</span>
+  <span class="severity bug">Panic</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// BAD: unsigned subtraction panics in debug, wraps to usize::MAX in release!
+let n: usize = 0;
+let last = n - 1;                          // PANIC / usize::MAX!
+
+// BAD: reverse loop decrementing past 0
+// let mut i = v.len() - 1; while i &gt;= 0 { i -= 1; }  // underflows at 0!
+
+// GOOD: saturating_sub / checked_sub / rev() iterator
+let safe = n.saturating_sub(1);            // 0
+if let Some(prev) = n.checked_sub(1) {
+    // runs only when n &gt; 0
+}
+for i in (0..v.len()).rev() {              // clean reverse index loop
+    let _ = v[i];
+}</code></pre>
+</div>
+</div>
+
+<!-- ==================== TYPE CONVERSIONS ==================== -->
+<div class="section-title" id="sec-conversions"><span class="icon">&#128260;</span> Type Conversions</div>
+<p class="section-intro">Rust performs <b>no implicit numeric conversions</b>: adding <code>i32</code> to <code>i64</code> or indexing a <code>Vec</code> with <code>i32</code> is a compile error. Choose between lossless <code>From</code>/<code>Into</code>, checked <code>TryFrom</code>/<code>TryInto</code>, and raw truncating <code>as</code> casts.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b>Three tiers of numeric conversion</b>:
+<ul>
+<li><code>From</code> / <code>Into</code> (e.g., <code>i64::from(x)</code>): guaranteed lossless widening; never truncates or fails.</li>
+<li><code>TryFrom</code> / <code>TryInto</code> (e.g., <code>usize::try_from(idx)</code>): checked narrowing or sign change; returns <code>Result</code> instead of silently corrupting bits.</li>
+<li><code>as</code> (e.g., <code>x as usize</code>): C-style raw cast that <b>silently truncates high bits</b> or reinterprets negative numbers as huge unsigned values. Fast and convenient in CP only after you have verified bounds.</li>
+</ul>
+<b><code>usize</code> indexing requirement</b>: grid/array problems often track deltas with <code>isize</code> or <code>i32</code> (e.g., <code>dr = -1</code>). Use <code>r.checked_add_signed(dr)</code> (stable since Rust 1.66) to step a <code>usize</code> index safely without casting back and forth!
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">String &harr; Number &amp; char Conversions</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// --- String -&gt; Number ---
+let n: i64 = "42".parse().unwrap();                // turbofish or type annotation
+let m = "-123".parse::&lt;i32&gt;().unwrap_or(0);        // safe fallback
+let f: f64 = "3.14".parse().unwrap();
+let hex = i64::from_str_radix("ff", 16).unwrap();  // 255
+let bin = u32::from_str_radix("1010", 2).unwrap(); // 10
+
+// --- Number -&gt; String ---
+let s = 42.to_string();                            // "42"
+let bin_s = format!("{:b}", 10);                   // "1010"
+let hex_s = format!("{:x}", 255);                  // "ff"
+let fixed = format!("{:.2}", 3.14159);             // "3.14"
+
+// --- char &lt;-&gt; digit / Unicode scalar ---
+let d: Option&lt;u32&gt; = '7'.to_digit(10);             // Some(7)
+let h: Option&lt;u32&gt; = 'f'.to_digit(16);             // Some(15)
+let ch: Option&lt;char&gt; = char::from_digit(9, 10);    // Some('9')
+let code: u32 = 'A' as u32;                        // 65
+let back: Option&lt;char&gt; = char::from_u32(65);       // Some('A')
+
+// --- ASCII byte u8 &lt;-&gt; digit / letter index (fastest for CP) ---
+let b: u8 = b'7';
+let digit: i32 = (b - b'0') as i32;                // 7
+let digit_byte: u8 = b'0' + 7;                     // b'7'
+let letter_idx: usize = (b'c' - b'a') as usize;    // 2
+let letter_char: char = (b'a' + 2) as char;        // 'c'</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Slice, Vec, Array &amp; Numeric Conversions</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// --- Slice &lt;-&gt; Vec &lt;-&gt; Array ---
+let v: Vec&lt;i32&gt; = vec![1, 2, 3];
+let s: &amp;[i32] = v.as_slice();                      // zero-copy borrow (or &amp;v[..])
+let owned: Vec&lt;i32&gt; = s.to_vec();                  // clones into new Vec
+
+let arr: [i32; 3] = [1, 2, 3];
+let from_arr: Vec&lt;i32&gt; = arr.to_vec();             // or Vec::from(arr)
+
+// Slice -&gt; fixed-size array (copies Copy elements, fails if len != 3)
+let a1: [i32; 3] = s.try_into().expect("len must be 3");
+// Vec -&gt; fixed-size array (moves ownership without cloning!)
+let a2: [i32; 3] = v.try_into().expect("len must be 3");
+
+// --- Lossless widening vs checked narrowing ---
+let wide: i64 = i64::from(42i32);                  // infallible
+let narrow: Result&lt;i32, _&gt; = i32::try_from(wide);  // Ok(42)
+let idx: Result&lt;usize, _&gt; = usize::try_from(-1i32);// Err(...)
+
+// --- Safe grid step: usize + signed delta ---
+let r: usize = 0;
+let dr: isize = -1;
+if let Some(nr) = r.checked_add_signed(dr) {       // None when out of bounds &lt; 0
+    let _ = nr;
+}</code></pre>
+</div>
+</div>
+
+<!-- Conversions — Edge Cases -->
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">as silently truncates &amp; wraps negative values</span>
+  <span class="severity bug">Wrong Answer</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// BAD: `as` never panics and never checks range!
+let big: i64 = 1_000_000_000_000;
+let trunc: i32 = big as i32;               // -727_379_968 (high bits dropped!)
+
+let neg: i32 = -1;
+let bad_idx: usize = neg as usize;         // 18_446_744_073_709_551_615 (sign-extended!)
+
+// Subtle: float-to-int `as` truncates toward 0 and saturates on overflow/NaN
+let t1 = 3.9f64 as i32;                    // 3  (not rounded!)
+let t2 = (-3.9f64) as i32;                 // -3 (toward zero, not floor -4!)
+let t3 = f64::NAN as i32;                  // 0
+let t4 = 1e20f64 as i32;                   // i32::MAX (saturating since Rust 1.45)
+
+// GOOD: use TryFrom when value might not fit
+let safe_i32 = i32::try_from(big);         // Err(TryFromIntError)
+let safe_idx = usize::try_from(neg);       // Err(TryFromIntError)</code></pre>
+</div>
+</div>
+
+<!-- ==================== CHARACTER & UTF-8 OPERATIONS ==================== -->
+<div class="section-title" id="sec-char"><span class="icon">&#128288;</span> Character &amp; UTF-8 Operations</div>
+<p class="section-intro">In Rust, <code>char</code> is a <b>4-byte Unicode scalar value</b>, not a 1-byte ASCII character. For ASCII algorithm problems (letters, digits, punctuation), operate directly on <code>u8</code> bytes via <code>s.as_bytes()</code> for O(1) indexing and 4&times; lower memory.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b><code>char</code> vs <code>u8</code></b>:
+<ul>
+<li><code>char</code> is always 4 bytes (<code>U+0000..=U+D7FF</code>, <code>U+E000..=U+10FFFF</code>). Collecting a string into <code>Vec&lt;char&gt;</code> decodes UTF-8 and uses 4 bytes per character.</li>
+<li><code>s.as_bytes()</code> returns <code>&amp;[u8]</code> in O(1) with zero allocation. Use byte literals (<code>b'a'</code>, <code>b'0'</code>) and byte strings (<code>b"abc"</code>) whenever input is guaranteed ASCII.</li>
+</ul>
+<b>ASCII vs Unicode methods</b>: both <code>u8</code> and <code>char</code> support <code>is_ascii_*</code> and <code>to_ascii_*</code>. Prefer them over Unicode <code>char::is_alphabetic()</code> / <code>char::to_lowercase()</code> in ASCII problems: Unicode <code>to_lowercase()</code> returns an iterator (<code>ToLowercase</code>) because a single code point can expand to multiple characters.
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">char &amp; u8 Classification and Case Conversion</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// All is_ascii_* and to_ascii_* methods exist on BOTH `u8` and `char`.
+let b: u8 = b'A';
+let c: char = '7';
+
+// --- Classification ---
+b.is_ascii_alphabetic();                      // true  ('a'..='z' | 'A'..='Z')
+b.is_ascii_lowercase();                       // false ('a'..='z')
+b.is_ascii_uppercase();                       // true  ('A'..='Z')
+c.is_ascii_digit();                           // true  ('0'..='9')
+c.is_ascii_alphanumeric();                    // true  (letters or digits)
+b' '.is_ascii_whitespace();                   // true  (' ', '\t', '\n', '\r', '\x0C')
+b'f'.is_ascii_hexdigit();                     // true  ('0'..='9', 'a'..='f', 'A'..='F')
+
+// --- Case conversion (returns same type: u8 -&gt; u8, char -&gt; char) ---
+let low_b: u8 = b.to_ascii_lowercase();       // b'a'
+let up_c: char = 'z'.to_ascii_uppercase();    // 'Z'
+
+// In-place ASCII case conversion on String or &amp;mut [u8] (zero allocation!)
+let mut s = String::from("Hello, World!");
+s.make_ascii_lowercase();                     // "hello, world!"
+
+// --- Letter index mapping ---
+let idx = (b'g' - b'a') as usize;             // 6
+let back_u8 = b'a' + idx as u8;               // b'g'
+let back_ch = (b'a' + idx as u8) as char;     // 'g'
+
+// --- Case-insensitive comparison without allocating ---
+"Rust".eq_ignore_ascii_case("rust");          // true</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Frequency Array Patterns</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Stack-allocated fixed arrays beat HashMap&lt;char, usize&gt; by 10x+ in speed.
+
+// --- Lowercase 'a'..='z' anagram check ---
+fn is_anagram(s: &amp;str, t: &amp;str) -&gt; bool {
+    if s.len() != t.len() {
+        return false;
+    }
+    let mut freq = [0i32; 26];
+    for &amp;b in s.as_bytes() {
+        freq[(b - b'a') as usize] += 1;
+    }
+    for &amp;b in t.as_bytes() {
+        freq[(b - b'a') as usize] -= 1;
+    }
+    freq.iter().all(|&amp;c| c == 0)
+}
+
+// --- Full ASCII (0..128) sliding window frequency ---
+let mut cnt = [0usize; 128];
+for &amp;b in "Abc123!".as_bytes() {
+    cnt[b as usize] += 1;                     // safe for any ASCII byte &lt; 128
+}
+
+// --- Arbitrary bytes (0..256): never panics on non-ASCII bytes ---
+let mut any_byte = [0usize; 256];
+for &amp;b in "caf\u{00e9}".as_bytes() {
+    any_byte[b as usize] += 1;
+}</code></pre>
+</div>
+</div>
+
+<!-- Char — Edge Cases -->
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">UTF-8 vs ASCII traps: 4-byte char, u8 underflow &amp; to_lowercase()</span>
+  <span class="severity subtle">Subtle</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// 1. u8 subtraction underflows if byte is outside 'a'..='z'!
+let b = b'A';                                 // 65 &lt; b'a' (97)
+// let idx = b - b'a';                        // PANIC in debug! wraps to 224 in release!
+if b.is_ascii_lowercase() {
+    let idx = (b - b'a') as usize;            // safe
+}
+
+// 2. Unicode char::to_lowercase() returns an iterator, NOT a char!
+let c = 'A';
+// let low: char = c.to_lowercase();          // COMPILE ERROR: expected char, found ToLowercase
+let low_ascii: char = c.to_ascii_lowercase(); // 'a' (use for ASCII)
+let low_str: String = c.to_lowercase().collect(); // "a" (use for full Unicode)
+
+// 3. Do not cast arbitrary u8 &gt;= 128 to char thinking it is UTF-8!
+//    `b as char` interprets `b` as Latin-1 (U+0080..U+00FF), not UTF-8 bytes.
+//    For Unicode characters, iterate with `s.chars()`.</code></pre>
+</div>
+</div>
+
+<!-- ==================== BIT MANIPULATION ==================== -->
+<div class="section-title" id="sec-bits"><span class="icon">&#9889;</span> Bit Manipulation</div>
+<p class="section-intro">Every Rust integer type ships with hardware-backed bit methods (<code>count_ones</code>, <code>leading_zeros</code>, <code>trailing_zeros</code>, <code>reverse_bits</code>) that compile to single CPU instructions. Bitwise NOT is <code>!x</code> (not <code>~x</code>), and shifts by <code>&ge; BITS</code> panic in debug builds.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b>Operators &amp; signedness</b>:
+<ul>
+<li>Bitwise NOT is <code>!x</code> (same operator as boolean NOT; there is no <code>~</code> in Rust).</li>
+<li>Right shift <code>&gt;&gt;</code> is <b>arithmetic</b> (sign-extending) on signed types (<code>i32</code>, <code>i64</code>) and <b>logical</b> (zero-filling) on unsigned types (<code>u32</code>, <code>u64</code>, <code>usize</code>).</li>
+<li>Prefer unsigned types (<code>u32</code>, <code>u64</code>, <code>usize</code>) for bitmasks so right shifts never drag in sign bits and <code>is_power_of_two()</code> / <code>next_power_of_two()</code> are available.</li>
+<li><code>+</code> and <code>-</code> bind <b>tighter</b> than shifts (<code>&lt;&lt;</code>, <code>&gt;&gt;</code>) and bitwise ops (<code>&amp;</code>, <code>^</code>, <code>|</code>): always write <code>(1 &lt;&lt; n) - 1</code>, never <code>1 &lt;&lt; n - 1</code>. (Unlike C/C++, Rust&rsquo;s <code>&amp;</code>, <code>^</code>, <code>|</code> bind tighter than <code>==</code> and <code>&lt;</code>, so <code>x &amp; 1 == 0</code> works, though parentheses aid clarity.)</li>
+</ul>
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Operations &amp; Time Complexity</span>
+</div>
+<div class="card-body">
+<table class="ctable ctable-cmp">
+<thead><tr><th>Category</th><th>Operation</th><th>Time</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="3">Bit Counting (all integer types)</td></tr>
+<tr><td>Popcount (set bits)</td><td><code>x.count_ones()</code></td><td class="tc-1">O(1)<span class="cmt">returns u32 (POPCNT)</span></td></tr>
+<tr><td>Zero bits</td><td><code>x.count_zeros()</code></td><td class="tc-1">O(1)<span class="cmt">returns u32</span></td></tr>
+<tr><td>Leading zeros</td><td><code>x.leading_zeros()</code></td><td class="tc-1">O(1)<span class="cmt">0.leading_zeros() == BITS</span></td></tr>
+<tr><td>Trailing zeros</td><td><code>x.trailing_zeros()</code></td><td class="tc-1">O(1)<span class="cmt">lowest set bit index</span></td></tr>
+<tr><td>Leading / trailing ones</td><td><code>x.leading_ones()</code>, <code>x.trailing_ones()</code></td><td class="tc-1">O(1)</td></tr>
+<tr class="grp"><td colspan="3">Bit Permutations &amp; Rotations</td></tr>
+<tr><td>Reverse all bits</td><td><code>x.reverse_bits()</code></td><td class="tc-1">O(1)<span class="cmt">bit-order reversal</span></td></tr>
+<tr><td>Swap endianness</td><td><code>x.swap_bytes()</code></td><td class="tc-1">O(1)<span class="cmt">byte-order reversal</span></td></tr>
+<tr><td>Circular shift</td><td><code>x.rotate_left(n)</code>, <code>x.rotate_right(n)</code></td><td class="tc-1">O(1)<span class="cmt">n is u32, wraps mod BITS</span></td></tr>
+<tr class="grp"><td colspan="3">Powers of Two (unsigned only)</td></tr>
+<tr><td>Check power of 2</td><td><code>x.is_power_of_two()</code></td><td class="tc-1">O(1)<span class="cmt">false for 0</span></td></tr>
+<tr><td>Next power of 2</td><td><code>x.next_power_of_two()</code></td><td class="tc-1">O(1)<span class="cmt">or checked_next_power_of_two()</span></td></tr>
+<tr class="grp"><td colspan="3">Overflow-Safe Shifts</td></tr>
+<tr><td>Checked shift</td><td><code>x.checked_shl(n)</code>, <code>x.checked_shr(n)</code></td><td class="tc-1">O(1)<span class="cmt">None if n &gt;= BITS</span></td></tr>
+<tr><td>Wrapping shift</td><td><code>x.wrapping_shl(n)</code>, <code>x.wrapping_shr(n)</code></td><td class="tc-1">O(1)<span class="cmt">shifts by n % BITS</span></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Essential Bit Tricks &amp; Submask Iteration</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// --- Single-bit operations (0-indexed bit k) ---
+let is_set = ((x &gt;&gt; k) &amp; 1) != 0;            // test bit k
+let set    = x | (1u32 &lt;&lt; k);                // set bit k
+let clear  = x &amp; !(1u32 &lt;&lt; k);               // clear bit k (note `!`, not `~`)
+let toggle = x ^ (1u32 &lt;&lt; k);                // flip bit k
+
+// --- Lowest set bit (LSB) &amp; Kernighan's trick ---
+// wrapping_neg() works on BOTH unsigned and signed without debug underflow!
+let lsb: u32 = x &amp; x.wrapping_neg();         // isolate lowest set bit (0 if x == 0)
+let drop_lsb: u32 = x &amp; (x - 1);             // clear lowest set bit (requires x != 0)
+
+// --- Iterate all set bit positions in O(popcount) ---
+let mut m: u32 = mask;
+while m != 0 {
+    let bit = m.trailing_zeros() as usize;   // index of lowest set bit
+    // process `bit`...
+    m &amp;= m - 1;                              // clear lowest set bit
+}
+
+// --- Iterate all non-empty submasks of `mask` ---
+// Across all 2^n masks, total iterations = 3^n.
+let mut sub = mask;
+while sub &gt; 0 {
+    // process submask `sub`...
+    sub = (sub - 1) &amp; mask;
+}
+
+// --- XOR tricks ---
+// Single number (every other element appears twice)
+let single = nums.iter().fold(0, |acc, &amp;v| acc ^ v);
+
+// Missing number in 0..=n given slice of length n
+let mut missing = nums.len() as i32;
+for (i, &amp;v) in nums.iter().enumerate() {
+    missing ^= (i as i32) ^ v;
+}</code></pre>
+</div>
+</div>
+
+<!-- Bits — Edge Cases -->
+<div class="card">
+<div class="card-header">
+  <span class="card-title">Shift amount &gt;= bit width panics / masks</span>
+  <span class="severity bug">Panic</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// BAD: shifting by &gt;= BITS panics in debug, masks (n % BITS) in release!
+let k: u32 = 32;
+let bad = 1u32 &lt;&lt; k;       // PANIC in debug; equals 1 in release (32 % 32 == 0)!
+
+// GOOD: checked_shl returns None when k &gt;= BITS
+let safe = 1u32.checked_shl(k).unwrap_or(0);  // 0
+
+// GOOD: widen when computing 1 &lt;&lt; n for n up to 63
+let wide = 1u64 &lt;&lt; 32;                        // 4_294_967_296u64</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">Shift &amp; bitwise precedence vs + and -</span>
+  <span class="severity bug">Wrong Answer</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// BAD: + and - bind TIGHTER than &lt;&lt;, &gt;&gt;, &amp;, ^, | in Rust!
+let mask = 1u32 &lt;&lt; n - 1;       // parses as 1u32 &lt;&lt; (n - 1), NOT (1 &lt;&lt; n) - 1!
+let bad  = x &amp; 1 + 1;           // parses as x &amp; 2, NOT (x &amp; 1) + 1!
+
+// GOOD: always parenthesize shifts &amp; bitwise ops when mixing with + / -
+let all_ones = (1u32 &lt;&lt; n) - 1; // n low 1-bits (n &lt; 32)
+let inc_lsb  = (x &amp; 1) + 1;     // bit 0 plus 1
+
+// Note: unlike C/C++, Rust binds &amp;, ^, | TIGHTER than == and &lt;,
+// so `x &amp; 1 == 0` parses as `(x &amp; 1) == 0` (parens still aid readability).</code></pre>
+</div>
+</div>
+
+<!-- ==================== VEC<T> & SLICES ==================== -->
+<div class="section-title" id="sec-vectors"><span class="icon">&#128203;</span> Vec&lt;T&gt; &amp; Slices</div>
+<p class="section-intro"><code>Vec&lt;T&gt;</code> is an owned, growable heap array stored as a 3-word header <code>(ptr, len, cap)</code>. Slices <code>&amp;[T]</code> and <code>&amp;mut [T]</code> are zero-copy fat-pointer borrows <code>(ptr, len)</code> that work identically on vectors, arrays, and subranges.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b>Memory layout &amp; capacity</b>:
+<ul>
+<li><code>Vec::with_capacity(n)</code> pre-allocates the buffer so <code>push</code> avoids reallocations and copies.</li>
+<li><code>vec![val; n]</code> requires <code>T: Clone</code>. For non-<code>Clone</code> types or distinct initializers, use <code>(0..n).map(|_| ...).collect::&lt;Vec&lt;_&gt;&gt;()</code>.</li>
+<li>Prefer <code>&amp;[T]</code> over <code>&amp;Vec&lt;T&gt;</code> in helper function signatures: <code>&amp;Vec&lt;T&gt;</code> deref-coerces to <code>&amp;[T]</code> automatically, and the function also accepts arrays and sub-slices.</li>
+<li><code>v[i]</code> bounds-checks and panics on out-of-bounds; <code>v.get(i)</code> returns <code>Option&lt;&amp;T&gt;</code> with zero panic risk.</li>
+</ul>
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Operations &amp; Time Complexity</span>
+</div>
+<div class="card-body">
+<table class="ctable ctable-cmp">
+<thead><tr><th>Category</th><th>Operation</th><th>Time</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="3">Access</td></tr>
+<tr><td>Index (panics OOB)</td><td><code>v[i]</code></td><td class="tc-1">O(1)</td></tr>
+<tr><td>Safe index</td><td><code>v.get(i)</code>, <code>v.get_mut(i)</code></td><td class="tc-1">O(1)<span class="cmt">returns Option</span></td></tr>
+<tr><td>First / Last</td><td><code>v.first()</code>, <code>v.last()</code>, <code>v.last_mut()</code></td><td class="tc-1">O(1)<span class="cmt">returns Option</span></td></tr>
+<tr class="grp"><td colspan="3">Add / Remove</td></tr>
+<tr><td>Append / Pop back</td><td><code>v.push(x)</code>, <code>v.pop()</code></td><td class="tc-1">O(1)<span class="cmt">push amortized</span></td></tr>
+<tr><td>Insert at index</td><td><code>v.insert(i, x)</code></td><td class="tc-n">O(n)<span class="cmt">shifts elements right</span></td></tr>
+<tr><td>Remove (keep order)</td><td><code>v.remove(i)</code></td><td class="tc-n">O(n)<span class="cmt">shifts elements left</span></td></tr>
+<tr><td>Remove (unordered)</td><td><code>v.swap_remove(i)</code></td><td class="tc-1">O(1)<span class="cmt">moves last into slot i</span></td></tr>
+<tr><td>Extend from iterator</td><td><code>v.extend(iter)</code>, <code>v.extend_from_slice(s)</code></td><td class="tc-n">O(k)<span class="cmt">k = added items</span></td></tr>
+<tr><td>Drain range</td><td><code>v.drain(l..r)</code></td><td class="tc-n">O(n)<span class="cmt">yields removed items</span></td></tr>
+<tr><td>Split into two Vecs</td><td><code>v.split_off(at)</code></td><td class="tc-n">O(n &minus; at)<span class="cmt">allocates right half</span></td></tr>
+<tr class="grp"><td colspan="3">In-Place Transformations</td></tr>
+<tr><td>Swap two slots</td><td><code>v.swap(i, j)</code></td><td class="tc-1">O(1)</td></tr>
+<tr><td>Reverse / Rotate</td><td><code>v.reverse()</code>, <code>v.rotate_left(k)</code>, <code>v.rotate_right(k)</code></td><td class="tc-n">O(n)<span class="cmt">in-place, O(1) space</span></td></tr>
+<tr><td>Filter in-place</td><td><code>v.retain(|x| pred(x))</code></td><td class="tc-n">O(n)<span class="cmt">order-preserving</span></td></tr>
+<tr><td>Remove adjacent dups</td><td><code>v.dedup()</code>, <code>v.dedup_by_key(f)</code></td><td class="tc-n">O(n)<span class="cmt">consecutive only!</span></td></tr>
+<tr><td>Resize / Fill / Clear</td><td><code>v.resize(n, val)</code>, <code>v.fill(val)</code>, <code>v.clear()</code></td><td class="tc-n">O(n)<span class="cmt">keeps capacity</span></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Slice Idioms &amp; Iteration</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// --- Construction ---
+let mut v: Vec&lt;i32&gt; = Vec::with_capacity(100);
+let zeros = vec![0i32; n];
+let grid = vec![vec![0i32; cols]; rows];        // 2D matrix (rows x cols)
+
+// --- Adjacent pairs &amp; fixed-size windows (safe even when len &lt; k!) ---
+for w in v.windows(2) {                         // w: &amp;[i32] of len 2
+    let diff = w[1] - w[0];
+}
+
+// --- Non-overlapping chunks ---
+for chunk in v.chunks(3) {                      // last chunk may have len &lt; 3
+    let _ = chunk;
+}
+let exact = v.chunks_exact(3);                  // every chunk has len == 3
+let rem = exact.remainder();                    // leftover tail slice
+for c in exact {
+    let sum = c[0] + c[1] + c[2];
+}
+
+// --- Simultaneous mutable borrows of disjoint halves ---
+let (left, right) = v.split_at_mut(mid);        // &amp;mut [T], &amp;mut [T]
+left[0] += right[0];                            // borrow-checker happy!
+
+// --- Bulk copy between equal-length slices ---
+dst.copy_from_slice(&amp;src);                      // requires Copy, memcpy speed
+dst_non_copy.clone_from_slice(&amp;src_non_copy);   // requires Clone
+
+// --- Indexed &amp; reverse iteration ---
+for (i, &amp;val) in v.iter().enumerate() { /* ... */ }
+for (i, val) in v.iter_mut().enumerate().rev() { *val += i as i32; }
+
+// --- In-place rotation (array rotate k steps right) ---
+if !v.is_empty() {
+    let k = k % v.len();
+    v.rotate_right(k);                          // O(n) time, O(1) space
+}</code></pre>
+</div>
+</div>
+
+<!-- Vectors — Edge Cases -->
+<div class="card">
+<div class="card-header">
+  <span class="card-title">0..n - 1 underflows when n == 0</span>
+  <span class="severity bug">Panic</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// BAD: when v is empty, v.len() - 1 panics (debug) or wraps to usize::MAX!
+// for i in 0..v.len() - 1 {
+//     if v[i] &gt; v[i + 1] { return false; }
+// }
+
+// GOOD: windows(2) yields 0 iterations when v.len() &lt; 2
+let sorted = v.windows(2).all(|w| w[0] &lt;= w[1]);
+
+// GOOD: saturating_sub(1) yields 0..0 (empty range) when len == 0
+for i in 0..v.len().saturating_sub(1) {
+    if v[i] &gt; v[i + 1] { /* ... */ }
+}</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">dedup() only removes consecutive duplicates</span>
+  <span class="severity bug">Wrong Answer</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// BAD: non-adjacent duplicates remain!
+let mut v = vec![3, 1, 3, 2, 1];
+v.dedup();                     // STILL [3, 1, 3, 2, 1]!
+
+// GOOD: sort first for global deduplication (like C++ sort + unique)
+v.sort_unstable();
+v.dedup();                     // [1, 2, 3]</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">swap_remove(i) is O(1) but reorders the last element</span>
+  <span class="severity subtle">Subtle</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">let mut v = vec![10, 20, 30, 40];
+let removed = v.swap_remove(1);  // removes 20, moves 40 into index 1 -&gt; [10, 40, 30]
+
+// Use swap_remove(i) for O(1) deletion when order does NOT matter
+// (e.g., RandomizedSet #380 with a HashMap&lt;val, index&gt;).
+// Use remove(i) (O(n)) or retain() (O(n) batch) when order MUST be preserved.</code></pre>
+</div>
+</div>
+
+<!-- ==================== STRING & &str ==================== -->
+<div class="section-title" id="sec-string"><span class="icon">&#128221;</span> String &amp; &amp;str</div>
+<p class="section-intro"><code>String</code> is an owned, growable <code>Vec&lt;u8&gt;</code> guaranteed to hold valid UTF-8; <code>&amp;str</code> is an immutable borrowed UTF-8 slice. Because UTF-8 code points occupy 1&ndash;4 bytes, Rust intentionally forbids <code>s[i]</code> indexing.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b>Why there is no <code>s[i]</code></b>:
+<ul>
+<li>UTF-8 is variable-width (1 byte for ASCII, 2&ndash;4 bytes for non-ASCII). O(1) character indexing does not exist on UTF-8.</li>
+<li>For <b>ASCII problems</b>: call <code>let b = s.as_bytes();</code> and index <code>b[i]</code> in O(1) with zero allocation.</li>
+<li>For <b>Unicode problems</b>: iterate with <code>s.chars()</code> or collect once into <code>let chars: Vec&lt;char&gt; = s.chars().collect();</code>.</li>
+<li><code>s.len()</code> returns <b>byte length</b> in O(1), not character count. Slicing <code>&amp;s[l..r]</code> takes byte offsets and panics if <code>l</code> or <code>r</code> splits a multi-byte character.</li>
+</ul>
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Operations &amp; Time Complexity</span>
+</div>
+<div class="card-body">
+<table class="ctable ctable-cmp">
+<thead><tr><th>Category</th><th>Operation</th><th>Time</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="3">Length &amp; Views</td></tr>
+<tr><td>Byte length</td><td><code>s.len()</code>, <code>s.is_empty()</code></td><td class="tc-1">O(1)<span class="cmt">bytes, NOT chars!</span></td></tr>
+<tr><td>Character count</td><td><code>s.chars().count()</code></td><td class="tc-n">O(n)<span class="cmt">decodes UTF-8</span></td></tr>
+<tr><td>Raw byte slice</td><td><code>s.as_bytes()</code></td><td class="tc-1">O(1)<span class="cmt">zero-copy &amp;[u8]</span></td></tr>
+<tr class="grp"><td colspan="3">Mutation (String only)</td></tr>
+<tr><td>Append char / str</td><td><code>s.push(ch)</code>, <code>s.push_str(t)</code></td><td class="tc-1">O(1) / O(|t|)<span class="cmt">amortized</span></td></tr>
+<tr><td>Pop last char</td><td><code>s.pop()</code></td><td class="tc-1">O(1)<span class="cmt">returns Option&lt;char&gt;</span></td></tr>
+<tr><td>Clear</td><td><code>s.clear()</code></td><td class="tc-1">O(1)<span class="cmt">keeps capacity</span></td></tr>
+<tr class="grp"><td colspan="3">Search &amp; Matching</td></tr>
+<tr><td>Prefix / Suffix</td><td><code>s.starts_with(p)</code>, <code>s.ends_with(p)</code></td><td class="tc-n">O(|p|)</td></tr>
+<tr><td>Substring search</td><td><code>s.contains(p)</code>, <code>s.find(p)</code>, <code>s.rfind(p)</code></td><td class="tc-n">O(n + |p|)<span class="cmt">Two-Way in std; byte offset</span></td></tr>
+<tr class="grp"><td colspan="3">Split, Trim, Replace &amp; Join</td></tr>
+<tr><td>Split by delimiter</td><td><code>s.split(',')</code>, <code>s.split_whitespace()</code></td><td class="tc-n">O(n)<span class="cmt">lazy iterator</span></td></tr>
+<tr><td>Trim whitespace</td><td><code>s.trim()</code>, <code>s.trim_start()</code>, <code>s.trim_end()</code></td><td class="tc-n">O(n)<span class="cmt">zero-copy &amp;str</span></td></tr>
+<tr><td>Replace all</td><td><code>s.replace(from, to)</code></td><td class="tc-n">O(n)<span class="cmt">allocates new String</span></td></tr>
+<tr><td>Join / Repeat</td><td><code>words.join(" ")</code>, <code>s.repeat(k)</code></td><td class="tc-n">O(total bytes)<span class="cmt">allocates new String</span></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Building &amp; Mutating Strings Efficiently</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::fmt::Write;
+
+// --- 1. Pre-allocated String (O(n) total, avoids O(n^2) concat) ---
+let mut out = String::with_capacity(n);
+out.push('a');
+out.push_str("bc");
+let _ = write!(out, "={}", 42);             // formats directly into `out`, no temp String!
+
+// --- 2. Byte buffer Vec&lt;u8&gt; -&gt; String (fastest for ASCII mutations) ---
+let mut buf: Vec&lt;u8&gt; = Vec::with_capacity(n);
+buf.push(b'x');
+buf.extend_from_slice(b"yz");
+let s = String::from_utf8(buf).unwrap();    // zero-copy move after UTF-8 check
+
+// Reverse an ASCII String in-place (zero extra allocation)
+let mut bytes = String::from("abcdef").into_bytes();
+bytes.reverse();
+let rev_ascii = String::from_utf8(bytes).unwrap();  // "fedcba"
+
+// --- 3. Vec&lt;char&gt; -&gt; String (safe for arbitrary Unicode) ---
+let mut chars: Vec&lt;char&gt; = "caf\u{00e9}".chars().collect();
+chars.reverse();
+let rev_unicode: String = chars.into_iter().collect();
+
+// --- 4. Join words / strip prefix ---
+let joined = ["one", "two", "three"].join("-");     // "one-two-three"
+let body = "prefix:value".strip_prefix("prefix:");  // Some("value")</code></pre>
+</div>
+</div>
+
+<!-- String — Edge Cases -->
+<div class="card">
+<div class="card-header">
+  <span class="card-title">.len() is byte count, not character count</span>
+  <span class="severity bug">Wrong Answer</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">let s = "caf\u{00e9}";          // "cafe" with acute e (2-byte UTF-8)
+assert_eq!(s.len(), 5);         // 5 BYTES, not 4 chars!
+assert_eq!(s.chars().count(), 4);
+
+let euro = "\u{20ac}";          // Euro sign: 3 bytes
+assert_eq!(euro.len(), 3);
+assert_eq!(euro.chars().count(), 1);
+
+// Only equal to char count when s.is_ascii() is true.</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">Slicing mid-codepoint panics at runtime</span>
+  <span class="severity bug">Panic</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">let s = "\u{00e9}a";            // bytes: [0xC3, 0xA9, 0x61]
+// let bad = &amp;s[0..1];          // PANIC: byte index 1 is not a char boundary!
+
+// GOOD: take k Unicode scalars safely
+let first_char: String = s.chars().take(1).collect();
+
+// GOOD: check boundary or use s.as_bytes() for guaranteed ASCII
+if s.is_char_boundary(2) {
+    let ok = &amp;s[0..2];          // "\u{00e9}"
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">split(' ') vs split_whitespace()</span>
+  <span class="severity bug">Wrong Answer</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">let line = "  hello   world \t ";
+
+// BAD for word parsing: split(' ') emits empty "" tokens for extra spaces!
+let raw: Vec&lt;&amp;str&gt; = line.split(' ').collect();
+// ["", "", "hello", "", "", "world", "\t", ""]
+
+// GOOD: split_whitespace() skips leading, trailing, and repeated whitespace
+let words: Vec&lt;&amp;str&gt; = line.split_whitespace().collect();
+// ["hello", "world"]</code></pre>
+</div>
+</div>
+
+<!-- ==================== SORT & COMPARATORS ==================== -->
+<div class="section-title" id="sec-sort"><span class="icon">&#128202;</span> Sort &amp; Comparators</div>
+<p class="section-intro">Slices provide both <code>sort()</code> (stable O(n log n), O(n) aux memory) and <code>sort_unstable()</code> (faster pdqsort / ipnsort O(n log n), O(log n) stack space), plus O(n) average quickselect via <code>select_nth_unstable()</code>.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b>Choosing the right sort</b>:
+<ul>
+<li><code>sort_unstable()</code>: default choice for integers, tuples, and CP problems where relative order of equal keys does not matter. Zero heap allocation, faster than <code>sort()</code>.</li>
+<li><code>sort()</code>: stable drift/merge sort; preserves input order of equal elements at the cost of up to O(n) auxiliary space.</li>
+<li><code>sort_by_key</code> recomputes the key on every comparison (O(n log n) calls). Use <code>sort_by_cached_key</code> when key extraction is expensive (e.g., allocating or scanning strings) so it runs only O(n) times.</li>
+<li><b>Floats</b>: <code>f32</code> and <code>f64</code> implement <code>PartialOrd</code>, not <code>Ord</code> (because <code>NaN != NaN</code>). Sort them with <code>v.sort_unstable_by(f64::total_cmp)</code>.</li>
+<li><b>O(n) Quickselect</b>: <code>v.select_nth_unstable(k)</code> places the k-th smallest element at index <code>k</code> in O(n) average time without sorting the whole slice.</li>
+</ul>
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Sorting Patterns, Comparators &amp; Quickselect</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::cmp::Reverse;
+
+// --- Ascending &amp; descending ---
+v.sort_unstable();                              // O(n log n), unstable, O(log n) stack
+v.sort();                                       // O(n log n), stable, O(n) aux
+v.sort_unstable_by(|a, b| b.cmp(a));            // descending
+v.sort_unstable_by_key(|&amp;x| Reverse(x));       // descending via Reverse wrapper
+
+// --- Multi-key comparator: start asc, end desc ---
+intervals.sort_unstable_by(|a, b| {
+    a[0].cmp(&amp;b[0]).then_with(|| b[1].cmp(&amp;a[1]))
+});
+
+// --- Key extraction: cheap vs expensive ---
+words.sort_unstable_by_key(|w| w.len());        // O(1) key, fine to recompute
+nums.sort_by_cached_key(|&amp;x| x.to_string());   // computes key once per element (O(n))
+
+// --- Largest Number #179: compare concatenations ---
+strs.sort_unstable_by(|a, b| {
+    let ab = a.bytes().chain(b.bytes());
+    let ba = b.bytes().chain(a.bytes());
+    ba.cmp(ab)                                  // zero-allocation concat comparison!
+});
+
+// --- Sorting floats safely (handles NaN &amp; -0.0) ---
+floats.sort_unstable_by(f64::total_cmp);        // total order, never panics
+
+// --- Quickselect: k-th smallest in O(n) average time ---
+// Partition so left &lt;= *kth &lt;= right
+let (_left, kth, _right) = v.select_nth_unstable(k);
+let kth_val = *kth;
+
+// --- Check if sorted ---
+let ok = v.windows(2).all(|w| w[0] &lt;= w[1]);   // works on all Rust versions (1.82+: v.is_sorted())</code></pre>
+</div>
+</div>
+
+<!-- Sort — Edge Cases -->
+<div class="card">
+<div class="card-header">
+  <span class="card-title">f64 NaN panics with partial_cmp().unwrap()</span>
+  <span class="severity bug">Panic</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">let mut xs = vec![3.0f64, f64::NAN, 1.0];
+
+// BAD: partial_cmp returns None on NaN -&gt; unwrap() PANICS!
+// xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+
+// GOOD: f64::total_cmp defines a total order (NaN sorted cleanly)
+xs.sort_unstable_by(f64::total_cmp);           // [1.0, 3.0, NaN]</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">sort_by_key cannot return borrowed references</span>
+  <span class="severity subtle">Subtle</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">struct Item { name: String, score: i32 }
+
+// BAD: key closure cannot return a reference tied to the element lifetime!
+// items.sort_by_key(|x| x.name.as_str());    // COMPILE ERROR (E0597 / lifetime)
+
+// GOOD: use sort_by / sort_unstable_by to compare borrowed fields directly
+items.sort_unstable_by(|a, b| a.name.cmp(&amp;b.name));
+
+// GOOD: sort_by_key works for owned / Copy keys (i32, usize, Reverse&lt;i32&gt;)
+items.sort_unstable_by_key(|x| (Reverse(x.score), x.name.len()));</code></pre>
+</div>
+</div>
+
+<!-- ==================== SEARCHING ==================== -->
+<div class="section-title" id="sec-searching"><span class="icon">&#128269;</span> Searching</div>
+<p class="section-intro">Sorted slices support O(log n) lookup via <code>binary_search</code> (returning <code>Result&lt;usize, usize&gt;</code>) and <code>partition_point</code>, which is Rust&rsquo;s exact equivalent of C++ <code>lower_bound</code> and <code>upper_bound</code>.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b><code>binary_search</code> vs <code>partition_point</code></b>:
+<ul>
+<li><code>s.binary_search(&amp;x)</code> returns <code>Ok(idx)</code> if found, or <code>Err(insert_pos)</code> where <code>x</code> can be inserted to keep <code>s</code> sorted. If duplicates exist, <code>Ok(idx)</code> may be <b>any</b> matching index.</li>
+<li><code>s.partition_point(pred)</code> assumes <code>pred</code> is <code>true</code> on a prefix and <code>false</code> on the remaining suffix, and returns the <b>first index where <code>pred</code> is <code>false</code></b> (or <code>s.len()</code> if all elements satisfy <code>pred</code>).</li>
+<li><code>lower_bound(target)</code> = <code>s.partition_point(|&amp;x| x &lt; target)</code> (first index with <code>s[i] &gt;= target</code>).</li>
+<li><code>upper_bound(target)</code> = <code>s.partition_point(|&amp;x| x &lt;= target)</code> (first index with <code>s[i] &gt; target</code>).</li>
+<li>Both require sorted / partitioned input; calling them on unsorted data returns silent wrong answers without panicking.</li>
+</ul>
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Operations &amp; Time Complexity</span>
+</div>
+<div class="card-body">
+<table class="ctable ctable-cmp">
+<thead><tr><th>Category</th><th>Operation</th><th>Time</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="3">Binary Search (sorted / partitioned slices)</td></tr>
+<tr><td>Exact match / insert pos</td><td><code>s.binary_search(&amp;x)</code></td><td class="tc-logn">O(log n)<span class="cmt">Ok(idx) | Err(pos)</span></td></tr>
+<tr><td>Search by comparator</td><td><code>s.binary_search_by(|e| e.cmp(&amp;x))</code></td><td class="tc-logn">O(log n)</td></tr>
+<tr><td>Search by key</td><td><code>s.binary_search_by_key(&amp;k, |e| e.id)</code></td><td class="tc-logn">O(log n)</td></tr>
+<tr><td>Lower bound (&ge; target)</td><td><code>s.partition_point(|&amp;x| x &lt; target)</code></td><td class="tc-logn">O(log n)<span class="cmt">first index &ge; target</span></td></tr>
+<tr><td>Upper bound (&gt; target)</td><td><code>s.partition_point(|&amp;x| x &lt;= target)</code></td><td class="tc-logn">O(log n)<span class="cmt">first index &gt; target</span></td></tr>
+<tr class="grp"><td colspan="3">Linear Scan (unsorted slices / iterators)</td></tr>
+<tr><td>Membership</td><td><code>s.contains(&amp;x)</code></td><td class="tc-n">O(n)</td></tr>
+<tr><td>First / Last match</td><td><code>s.iter().position(pred)</code>, <code>rposition(pred)</code></td><td class="tc-n">O(n)<span class="cmt">returns Option&lt;usize&gt;</span></td></tr>
+<tr><td>Min / Max element</td><td><code>s.iter().min()</code>, <code>s.iter().max()</code></td><td class="tc-n">O(n)<span class="cmt">Option&lt;&amp;T&gt;</span></td></tr>
+<tr><td>Min / Max by key</td><td><code>s.iter().min_by_key(f)</code>, <code>max_by_key(f)</code></td><td class="tc-n">O(n)</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Lower Bound, Upper Bound &amp; Binary Search on Answer</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">let a = [1, 2, 2, 2, 4, 7];
+
+// --- Lower bound &amp; upper bound via partition_point ---
+let lb = a.partition_point(|&amp;x| x &lt; 2);         // 1 (first index &gt;= 2)
+let ub = a.partition_point(|&amp;x| x &lt;= 2);        // 4 (first index &gt; 2)
+let count = ub - lb;                           // 3 occurrences of 2
+let range = lb..ub;                            // 1..4
+
+// --- binary_search &amp; binary_search_by_key ---
+match a.binary_search(&amp;5) {
+    Ok(idx) =&gt; { /* found at idx */ }
+    Err(pos) =&gt; { /* would insert at pos == 5 to keep sorted */ }
+}
+let pairs = [(10, "a"), (20, "b"), (30, "c")];
+let found = pairs.binary_search_by_key(&amp;20, |&amp;(k, _)| k); // Ok(1)
+
+// --- Manual half-open [lo, hi) binary search on answer ---
+// Finds smallest x in [lo, hi) where feasible(x) is true.
+// Half-open avoids `mid - 1` underflow on usize!
+fn first_true(mut lo: u64, mut hi: u64, feasible: impl Fn(u64) -&gt; bool) -&gt; u64 {
+    while lo &lt; hi {
+        let mid = lo + (hi - lo) / 2;
+        if feasible(mid) {
+            hi = mid;                          // mid works; search [lo, mid)
+        } else {
+            lo = mid + 1;                      // mid fails; search [mid + 1, hi)
+        }
+    }
+    lo                                         // == hi if none feasible
+}
+
+// Finds largest x in [lo, hi) where feasible(x) is true (assumes feasible(lo) == true).
+fn last_true(mut lo: u64, mut hi: u64, feasible: impl Fn(u64) -&gt; bool) -&gt; u64 {
+    while lo + 1 &lt; hi {
+        let mid = lo + (hi - lo) / 2;
+        if feasible(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}</code></pre>
+</div>
+</div>
+
+<!-- Searching — Edge Cases -->
+<div class="card">
+<div class="card-header">
+  <span class="card-title">binary_search returns ANY match on duplicates</span>
+  <span class="severity bug">Wrong Answer</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">let a = [1, 2, 2, 2, 3];
+
+// BAD: binary_search makes no guarantee about WHICH duplicate it returns!
+let any = a.binary_search(&amp;2);                 // may return Ok(2), NOT Ok(1)!
+
+// GOOD: use partition_point for first / last occurrence
+let first = a.partition_point(|&amp;x| x &lt; 2);     // 1 (guaranteed first)
+let last  = a.partition_point(|&amp;x| x &lt;= 2).saturating_sub(1); // 3 (if found)
+let exists = first &lt; a.len() &amp;&amp; a[first] == 2; // true</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">mid - 1 underflows on usize in closed [lo, hi] search</span>
+  <span class="severity bug">Panic</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// BAD: when target &lt; a[0], mid reaches 0 and `hi = mid - 1` PANICS on usize!
+// let (mut lo, mut hi) = (0usize, a.len() - 1);
+// while lo &lt;= hi {
+//     let mid = lo + (hi - lo) / 2;
+//     if a[mid] &gt; target { hi = mid - 1; }    // PANIC when mid == 0!
+// }
+
+// GOOD: use half-open [lo, hi) so hi = mid NEVER subtracts 1
+let (mut lo, mut hi) = (0usize, a.len());
+while lo &lt; hi {
+    let mid = lo + (hi - lo) / 2;
+    if a[mid] &lt; target { lo = mid + 1; } else { hi = mid; }
+}</code></pre>
+</div>
+</div>
+
+<!-- ==================== HASHMAP, BTREEMAP, HASHSET & BTREESET ==================== -->
+<div class="section-title" id="sec-map"><span class="icon">&#128451;&#65039;</span> HashMap, BTreeMap, HashSet &amp; BTreeSet</div>
+<p class="section-intro">Rust&rsquo;s <code>std::collections</code> offers <b>hash-based</b> containers (<code>HashMap</code> / <code>HashSet</code>, O(1) average) and <b>B-tree-based</b> ordered containers (<code>BTreeMap</code> / <code>BTreeSet</code>, O(log n) worst-case, sorted keys &amp; range queries). All four live in <code>std::collections</code> and require zero external crates.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b><code>HashMap</code> uses SipHash 1-3</b> &mdash; randomly seeded per map instance for HashDoS resistance, defeating anti-hash competitive programming tests by default (slightly higher constant factor than C++ <code>unordered_map</code>, but immune to adversarial O(n&sup2;) blowups).
+<br><br><b><code>BTreeMap</code> is a cache-friendly B-tree (not a red-black tree)</b> &mdash; stores keys contiguously in node arrays, giving faster iteration and better cache locality than pointer-heavy BSTs while guaranteeing O(log n) lookup, ordered iteration, and O(log n + k) range queries.
+<br><br><b><code>Entry</code> API avoids double lookups</b> &mdash; <code>map.entry(k)</code> hashes or searches once and gives mutable access for in-place insert/update without borrow-checker conflicts.
+<br><br><b>Key trait bounds</b> &mdash; <code>HashMap&lt;K, V&gt;</code> requires <code>K: Eq + Hash</code>; <code>BTreeMap&lt;K, V&gt;</code> requires <code>K: Ord</code>. <code>HashSet&lt;T&gt;</code> and <code>BTreeSet&lt;T&gt;</code> are thin wrappers around maps with <code>()</code> values.
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Operations &amp; Time Complexity</span>
+</div>
+<div class="card-body">
+<table class="ctable ctable-cmp">
+<thead><tr><th>Category</th><th>Operation</th><th>HashMap / HashSet</th><th>BTreeMap / BTreeSet</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="4">Map</td></tr>
+<tr><td>Insert / Update</td><td><code>m.insert(k, v)</code></td>                                      <td class="tc-1">O(1)<span class="cmt">avg</span></td>         <td class="tc-logn">O(log n)</td></tr>
+<tr><td>Lookup</td><td><code>m.get(&amp;k)</code> / <code>m.get_mut(&amp;k)</code></td>          <td class="tc-1">O(1)<span class="cmt">avg</span></td>         <td class="tc-logn">O(log n)</td></tr>
+<tr><td>Contains</td><td><code>m.contains_key(&amp;k)</code></td>                                <td class="tc-1">O(1)<span class="cmt">avg</span></td>         <td class="tc-logn">O(log n)</td></tr>
+<tr><td>Remove</td><td><code>m.remove(&amp;k)</code></td>                                        <td class="tc-1">O(1)<span class="cmt">avg</span></td>         <td class="tc-logn">O(log n)</td></tr>
+<tr><td>Entry API</td><td><code>m.entry(k).or_insert(v)</code></td>                              <td class="tc-1">O(1)<span class="cmt">single lookup</span></td> <td class="tc-logn">O(log n)</td></tr>
+<tr><td>Length</td><td><code>m.len()</code> / <code>m.is_empty()</code></td>                     <td class="tc-1">O(1)</td>                                     <td class="tc-1">O(1)</td></tr>
+<tr class="grp"><td colspan="4">Set</td></tr>
+<tr><td>Insert / Remove</td><td><code>s.insert(x)</code> / <code>s.remove(&amp;x)</code></td>    <td class="tc-1">O(1)<span class="cmt">avg</span></td>         <td class="tc-logn">O(log n)</td></tr>
+<tr><td>Contains</td><td><code>s.contains(&amp;x)</code></td>                                    <td class="tc-1">O(1)<span class="cmt">avg</span></td>         <td class="tc-logn">O(log n)</td></tr>
+<tr><td>Set algebra</td><td><code>s1.intersection(&amp;s2)</code> / <code>union</code></td>      <td class="tc-n">O(|s1| + |s2|)</td>                           <td class="tc-n">O(|s1| + |s2|)<span class="cmt">sorted</span></td></tr>
+<tr class="grp"><td colspan="4">Ordered Access (BTreeMap / BTreeSet only)</td></tr>
+<tr><td>Min / Max peek</td><td><code>m.first_key_value()</code> / <code>last_key_value()</code></td> <td class="na">--</td>                                      <td class="tc-logn">O(log n)<span class="cmt">small const</span></td></tr>
+<tr><td>Pop Min / Max</td><td><code>m.pop_first()</code> / <code>m.pop_last()</code></td>        <td class="na">--</td>                                         <td class="tc-logn">O(log n)</td></tr>
+<tr><td>Range query</td><td><code>m.range(lo..=hi)</code></td>                                   <td class="na">--</td>                                         <td class="tc-logn">O(log n + k)</td></tr>
+<tr><td>Split</td><td><code>m.split_off(&amp;key)</code></td>                                    <td class="na">--</td>                                         <td class="tc-n">O(n)<span class="cmt">recounts split len</span></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Entry API Idioms &amp; Set Operations</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::collections::{HashMap, HashSet};
+use std::collections::hash_map::Entry;
+
+// Pre-allocate when approximate size is known (avoids rehashes)
+let mut freq: HashMap&lt;i32, usize&gt; = HashMap::with_capacity(nums.len());
+
+// Frequency map (single lookup)
+for &amp;x in &amp;nums {
+    *freq.entry(x).or_insert(0) += 1;
+}
+
+// Decrement and remove key when count reaches zero
+if let Entry::Occupied(mut e) = freq.entry(k) {
+    *e.get_mut() -= 1;
+    if *e.get() == 0 {
+        e.remove();
+    }
+}
+
+// Group items by key (or_default creates empty Vec&lt;_&gt;)
+let mut groups: HashMap&lt;i32, Vec&lt;usize&gt;&gt; = HashMap::new();
+for (i, &amp;x) in nums.iter().enumerate() {
+    groups.entry(x).or_default().push(i);
+}
+
+// Update if present, else insert initial value
+freq.entry(k)
+    .and_modify(|c| *c += 1)
+    .or_insert(1);
+
+// Lazy default (closure runs only when key is vacant)
+let vec_ref = groups.entry(k).or_insert_with(|| Vec::with_capacity(8));
+
+// Explicit Occupied / Vacant match
+match freq.entry(k) {
+    Entry::Occupied(mut e) =&gt; { *e.get_mut() += 1; }
+    Entry::Vacant(e) =&gt; { e.insert(1); }
+}
+
+// HashSet construction &amp; set algebra (returns lazy iterators)
+let a: HashSet&lt;i32&gt; = [1, 2, 3].into_iter().collect();
+let b: HashSet&lt;i32&gt; = [2, 3, 4].into_iter().collect();
+let uni: HashSet&lt;i32&gt; = a.union(&amp;b).copied().collect();                 // {1, 2, 3, 4}
+let inter: HashSet&lt;i32&gt; = a.intersection(&amp;b).copied().collect();        // {2, 3}
+let diff: HashSet&lt;i32&gt; = a.difference(&amp;b).copied().collect();           // {1}
+let sym: HashSet&lt;i32&gt; = a.symmetric_difference(&amp;b).copied().collect();  // {1, 4}
+let sub: bool = a.is_subset(&amp;b);
+let disj: bool = a.is_disjoint(&amp;b);</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">BTreeMap &amp; BTreeSet Ordered Queries &amp; Multiset Pattern</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound::{Excluded, Unbounded};
+
+let mut bs: BTreeSet&lt;i32&gt; = [10, 20, 30, 40].into_iter().collect();
+
+// Min / Max peek &amp; pop (stable since Rust 1.66)
+let min_v: Option&lt;i32&gt; = bs.first().copied();     // Some(10)
+let max_v: Option&lt;i32&gt; = bs.last().copied();      // Some(40)
+let popped_min = bs.pop_first();                  // Some(10)
+let popped_max = bs.pop_last();                   // Some(40)
+
+// Range iteration [lo, hi] inclusive
+let mut bm: BTreeMap&lt;i32, i32&gt; = BTreeMap::from([(10, 1), (20, 2), (30, 3)]);
+for (&amp;k, &amp;v) in bm.range(10..=25) {
+    // visits (10, 1), (20, 2) in sorted key order
+}
+
+// Predecessor &amp; Successor queries on BTreeSet (same for BTreeMap)
+let x = 20;
+let strict_pred = bs.range(..x).next_back().copied();                  // max &lt; x
+let floor       = bs.range(..=x).next_back().copied();                 // max &lt;= x
+let ceil        = bs.range(x..).next().copied();                       // min &gt;= x (lower_bound)
+let strict_succ = bs.range((Excluded(x), Unbounded)).next().copied();  // min &gt; x  (upper_bound)
+
+// BTreeMap min / max key-value
+let first_kv: Option&lt;(&amp;i32, &amp;i32)&gt; = bm.first_key_value();
+let last_kv: Option&lt;(i32, i32)&gt; = bm.pop_last();
+
+// Ordered multiset emulation (Rust has no std::BTreeMultiSet)
+let mut ms: BTreeMap&lt;i32, usize&gt; = BTreeMap::new();
+*ms.entry(val).or_insert(0) += 1;                 // insert one copy
+if let Some(cnt) = ms.get_mut(&amp;val) {             // remove one copy
+    *cnt -= 1;
+    if *cnt == 0 { ms.remove(&amp;val); }
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">f64 Cannot Be a Map Key &amp; map[&amp;k] Panics If Missing</span>
+  <span class="severity bug">Compile Error / Panic</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// ❌ f64 does NOT implement Eq or Hash (because NaN != NaN)
+// let mut m: HashMap&lt;f64, i32&gt; = HashMap::new();  // Compile error!
+
+// ✅ Workaround 1: exact IEEE-754 bit pattern (normalize -0.0 if needed)
+let key: u64 = if x == 0.0 { 0.0_f64.to_bits() } else { x.to_bits() };
+let mut by_bits: HashMap&lt;u64, i32&gt; = HashMap::new();
+by_bits.insert(key, 1);
+
+// ✅ Workaround 2: integer scaling / reduced fraction (dy / gcd, dx / gcd)
+// Preferred for geometry slopes to avoid floating-point rounding drift!
+
+// ❌ Indexing with map[&amp;k] PANICS if key is absent (unlike C++ which inserts 0!)
+let m: HashMap&lt;i32, i32&gt; = HashMap::new();
+// let v = m[&amp;5];                                  // PANIC: no entry found for key
+
+// ✅ Always use .get(&amp;k) with unwrap_or / copied / if let
+let v = m.get(&amp;5).copied().unwrap_or(0);           // 0, never panics</code></pre>
+</div>
+</div>
+
+<!-- ==================== BINARYHEAP / PRIORITY QUEUE ==================== -->
+<div class="section-title" id="sec-heap"><span class="icon">&#9935;&#65039;</span> BinaryHeap / Priority Queue</div>
+<p class="section-intro"><code>std::collections::BinaryHeap&lt;T&gt;</code> is a binary <b>max-heap</b> by default (requiring <code>T: Ord</code>). For a min-heap, wrap elements in <code>std::cmp::Reverse&lt;T&gt;</code> or implement custom <code>Ord</code>. No decrease-key operation &mdash; use lazy deletion.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b>Max-heap by default</b> &mdash; <code>heap.peek()</code> and <code>heap.pop()</code> return the <b>largest</b> element (like C++ <code>priority_queue</code>, opposite of Python <code>heapq</code> and Java <code>PriorityQueue</code>).
+<br><br><b>Min-heap via <code>std::cmp::Reverse&lt;T&gt;</code></b> &mdash; zero-cost newtype wrapper that reverses <code>Ord</code>: <code>BinaryHeap&lt;Reverse&lt;(i64, usize)&gt;&gt;</code> pops the smallest tuple first without writing a custom struct.
+<br><br><b>O(n) bottom-up heapify</b> &mdash; <code>BinaryHeap::from(vec)</code> runs Floyd&rsquo;s algorithm in linear time, reusing the <code>Vec</code>&rsquo;s existing allocation without copying.
+<br><br><b>In-place root mutation</b> &mdash; <code>peek_mut()</code> returns a <code>PeekMut&lt;T&gt;</code> guard; mutating <code>*guard</code> sifts down automatically on drop (O(log n), avoiding pop + push overhead).
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Operations &amp; Time Complexity</span>
+</div>
+<div class="card-body">
+<table class="ctable ctable-cmp">
+<thead><tr><th>Category</th><th>Operation</th><th>Time</th></tr></thead>
+<tbody>
+<tr><td>Push</td><td><code>heap.push(x)</code></td>                                         <td class="tc-logn">O(log n)<span class="cmt">O(1) avg (random order)</span></td></tr>
+<tr><td>Pop max</td><td><code>heap.pop()</code></td>                                      <td class="tc-logn">O(log n)<span class="cmt">returns Option&lt;T&gt;</span></td></tr>
+<tr><td>Peek max</td><td><code>heap.peek()</code></td>                                    <td class="tc-1">O(1)<span class="cmt">returns Option&lt;&amp;T&gt;</span></td></tr>
+<tr><td>Mutate max</td><td><code>heap.peek_mut()</code></td>                              <td class="tc-logn">O(log n)<span class="cmt">sifts down on drop</span></td></tr>
+<tr><td>Heapify</td><td><code>BinaryHeap::from(vec)</code></td>                           <td class="tc-n">O(n)<span class="cmt">Floyd in-place</span></td></tr>
+<tr><td>Heap sort</td><td><code>heap.into_sorted_vec()</code></td>                        <td class="tc-nlogn">O(n log n)<span class="cmt">ascending Vec&lt;T&gt;</span></td></tr>
+<tr><td>Length / Empty</td><td><code>heap.len()</code> / <code>heap.is_empty()</code></td><td class="tc-1">O(1)</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Min-Heap, Custom Ord Struct &amp; Lazy Deletion</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::cmp::{Ordering, Reverse};
+use std::collections::{BinaryHeap, HashMap};
+
+// 1. Min-heap with Reverse&lt;T&gt; (idiomatic for primitives &amp; tuples)
+let mut min_heap: BinaryHeap&lt;Reverse&lt;(i64, usize)&gt;&gt; = BinaryHeap::new();
+min_heap.push(Reverse((10, 2)));
+min_heap.push(Reverse((4, 1)));
+if let Some(Reverse((dist, node))) = min_heap.pop() {
+    // pops (4, 1) first
+}
+
+// 2. Custom Ord struct (min-heap by cost, tie-break by smaller node id)
+#[derive(Copy, Clone, Eq, PartialEq)]
+struct State {
+    cost: i64,
+    node: usize,
+}
+impl Ord for State {
+    fn cmp(&amp;self, other: &amp;Self) -&gt; Ordering {
+        other.cost.cmp(&amp;self.cost)
+            .then_with(|| other.node.cmp(&amp;self.node))
+    }
+}
+impl PartialOrd for State {
+    fn partial_cmp(&amp;self, other: &amp;Self) -&gt; Option&lt;Ordering&gt; {
+        Some(self.cmp(other))  // MUST delegate to Ord::cmp
+    }
+}
+
+// 3. Lazy-deletion max-heap (arbitrary element removal in O(log n) amortized)
+struct LazyHeap {
+    heap: BinaryHeap&lt;i32&gt;,
+    delayed: HashMap&lt;i32, usize&gt;,
+    size: usize,
+}
+impl LazyHeap {
+    fn new() -&gt; Self {
+        Self { heap: BinaryHeap::new(), delayed: HashMap::new(), size: 0 }
+    }
+    fn push(&amp;mut self, x: i32) {
+        self.heap.push(x);
+        self.size += 1;
+    }
+    fn remove(&amp;mut self, x: i32) {
+        *self.delayed.entry(x).or_insert(0) += 1;
+        self.size -= 1;
+        self.prune();
+    }
+    fn prune(&amp;mut self) {
+        while let Some(&amp;top) = self.heap.peek() {
+            if let Some(cnt) = self.delayed.get_mut(&amp;top) {
+                *cnt -= 1;
+                if *cnt == 0 { self.delayed.remove(&amp;top); }
+                self.heap.pop();
+            } else {
+                break;
+            }
+        }
+    }
+    fn peek(&amp;mut self) -&gt; Option&lt;i32&gt; { self.prune(); self.heap.peek().copied() }
+    fn pop(&amp;mut self) -&gt; Option&lt;i32&gt; {
+        self.prune();
+        let val = self.heap.pop()?;
+        self.size -= 1;
+        self.prune();
+        Some(val)
+    }
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Top-K Elements &amp; Running Median (Two Heaps)</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+// Top-K largest elements in O(n log k) using a min-heap of capacity k
+fn top_k_largest(nums: &amp;[i32], k: usize) -&gt; Vec&lt;i32&gt; {
+    if k == 0 { return Vec::new(); }
+    let mut pq: BinaryHeap&lt;Reverse&lt;i32&gt;&gt; = BinaryHeap::with_capacity(k + 1);
+    for &amp;x in nums {
+        pq.push(Reverse(x));
+        if pq.len() &gt; k { pq.pop(); }  // evict smallest
+    }
+    pq.into_iter().map(|Reverse(x)| x).collect()
+}
+
+// Running Median in O(log n) add, O(1) median
+// Invariant: lo.len() == hi.len() OR lo.len() == hi.len() + 1
+struct MedianFinder {
+    lo: BinaryHeap&lt;i32&gt;,          // max-heap: smaller half
+    hi: BinaryHeap&lt;Reverse&lt;i32&gt;&gt;, // min-heap: larger half
+}
+impl MedianFinder {
+    fn new() -&gt; Self { Self { lo: BinaryHeap::new(), hi: BinaryHeap::new() } }
+
+    fn add(&amp;mut self, x: i32) {
+        self.lo.push(x);
+        if let Some(top) = self.lo.pop() {
+            self.hi.push(Reverse(top));
+        }
+        if self.hi.len() &gt; self.lo.len() {
+            if let Some(Reverse(top)) = self.hi.pop() {
+                self.lo.push(top);
+            }
+        }
+    }
+
+    fn median(&amp;self) -&gt; f64 {
+        if self.lo.len() &gt; self.hi.len() {
+            *self.lo.peek().unwrap() as f64
+        } else {
+            let a = *self.lo.peek().unwrap() as i64;
+            let b = self.hi.peek().unwrap().0 as i64;
+            (a + b) as f64 / 2.0
+        }
+    }
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">BinaryHeap::iter() Is NOT in Sorted Order</span>
+  <span class="severity bug">Wrong Answer</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">let mut heap = BinaryHeap::from(vec![3, 1, 5, 2, 4]);
+
+// ❌ iter() / into_iter() visits raw heap array order — NOT sorted!
+for &amp;x in &amp;heap { /* e.g., 5, 4, 3, 2, 1 or 5, 3, 4, 1, 2 */ }
+
+// ✅ Drain in descending order using pop() — O(n log n)
+while let Some(x) = heap.pop() {
+    // guaranteed: 5, 4, 3, 2, 1
+}
+
+// ✅ Or consume into ascending sorted Vec — O(n log n)
+let sorted: Vec&lt;i32&gt; = BinaryHeap::from(vec![3, 1, 5]).into_sorted_vec(); // [1, 3, 5]</code></pre>
+</div>
+</div>
+
+<!-- ==================== STACK / QUEUE / VECDEQUE ==================== -->
+<div class="section-title" id="sec-stack"><span class="icon">&#128218;</span> Stack / Queue / VecDeque</div>
+<p class="section-intro">Rust does not have separate <code>Stack</code> or <code>Queue</code> types: use <code>Vec&lt;T&gt;</code> as a LIFO stack and <code>std::collections::VecDeque&lt;T&gt;</code> (a contiguous ring buffer) as a FIFO queue or double-ended deque.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b><code>Vec&lt;T&gt;</code> is the idiomatic stack</b> &mdash; <code>push</code>, <code>pop</code>, and <code>last</code> all run in O(1) amortized with contiguous memory and zero indirection.
+<br><br><b><code>VecDeque&lt;T&gt;</code> is a growable ring buffer</b> &mdash; O(1) amortized push/pop at <b>both</b> ends plus O(1) random indexing <code>dq[i]</code>. Use it for BFS queues and monotonic deques.
+<br><br><b>Avoid <code>std::collections::LinkedList</code></b> &mdash; per-node heap allocations and pointer chasing make it slower than <code>VecDeque</code> in almost every DSA scenario, including O(1) front removals.
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Operations &amp; Time Complexity</span>
+</div>
+<div class="card-body">
+<table class="ctable ctable-cmp">
+<thead><tr><th>Category</th><th>Operation</th><th>Vec&lt;T&gt; (Stack)</th><th>VecDeque&lt;T&gt; (Queue / Deque)</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="4">Back (Stack LIFO)</td></tr>
+<tr><td>Push back</td><td><code>push(x)</code> / <code>push_back(x)</code></td>             <td class="tc-1">O(1)<span class="cmt">amort</span></td> <td class="tc-1">O(1)<span class="cmt">amort</span></td></tr>
+<tr><td>Pop back</td><td><code>pop()</code> / <code>pop_back()</code></td>                 <td class="tc-1">O(1)</td>                               <td class="tc-1">O(1)</td></tr>
+<tr><td>Peek back</td><td><code>last()</code> / <code>back()</code></td>                   <td class="tc-1">O(1)</td>                               <td class="tc-1">O(1)</td></tr>
+<tr class="grp"><td colspan="4">Front (Queue FIFO / Deque)</td></tr>
+<tr><td>Push front</td><td><code>insert(0, x)</code> / <code>push_front(x)</code></td>     <td class="tc-n">O(n)<span class="cmt">shifts all</span></td> <td class="tc-1">O(1)<span class="cmt">amort</span></td></tr>
+<tr><td>Pop front</td><td><code>remove(0)</code> / <code>pop_front()</code></td>           <td class="tc-n">O(n)<span class="cmt">shifts all</span></td> <td class="tc-1">O(1)</td></tr>
+<tr><td>Peek front</td><td><code>first()</code> / <code>front()</code></td>                <td class="tc-1">O(1)</td>                               <td class="tc-1">O(1)</td></tr>
+<tr class="grp"><td colspan="4">Access</td></tr>
+<tr><td>Random index</td><td><code>v[i]</code> / <code>dq[i]</code></td>                   <td class="tc-1">O(1)</td>                               <td class="tc-1">O(1)</td></tr>
+<tr><td>Contiguous slice</td><td><code>as_slice()</code> / <code>make_contiguous()</code></td> <td class="tc-1">O(1)</td>                            <td class="tc-n">O(n)<span class="cmt">worst case</span></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Stack (Balanced Parentheses) &amp; Queue (Level-Order BFS)</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::collections::VecDeque;
+
+// Stack: Balanced parentheses using Vec&lt;u8&gt;
+fn is_valid_parens(s: &amp;str) -&gt; bool {
+    let mut stack: Vec&lt;u8&gt; = Vec::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'(' =&gt; stack.push(b')'),
+            b'[' =&gt; stack.push(b']'),
+            b'{' =&gt; stack.push(b'}'),
+            _ =&gt; if stack.pop() != Some(b) { return false; },
+        }
+    }
+    stack.is_empty()
+}
+
+// Queue: Level-order BFS template with VecDeque
+fn bfs_levels(n: usize, adj: &amp;[Vec&lt;usize&gt;], src: usize) -&gt; Vec&lt;i32&gt; {
+    let mut dist = vec![-1; n];
+    let mut q = VecDeque::new();
+    dist[src] = 0;
+    q.push_back(src);
+
+    let mut level = 0;
+    while !q.is_empty() {
+        let sz = q.len();                // snapshot current level size
+        for _ in 0..sz {
+            let u = q.pop_front().unwrap();
+            for &amp;v in &amp;adj[u] {
+                if dist[v] == -1 {
+                    dist[v] = level + 1; // mark BEFORE pushing to avoid duplicates!
+                    q.push_back(v);
+                }
+            }
+        }
+        level += 1;
+    }
+    dist
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Monotonic Deque &mdash; Sliding Window Maximum O(n)</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::collections::VecDeque;
+
+// Deque stores indices with strictly decreasing values: nums[dq[0]] &gt; nums[dq[1]] &gt; ...
+fn max_sliding_window(nums: &amp;[i32], k: usize) -&gt; Vec&lt;i32&gt; {
+    if k == 0 || nums.is_empty() || k &gt; nums.len() {
+        return Vec::new();
+    }
+    let mut dq: VecDeque&lt;usize&gt; = VecDeque::new();
+    let mut res = Vec::with_capacity(nums.len() - k + 1);
+
+    for r in 0..nums.len() {
+        // 1. Evict front index that slid out of [r + 1 - k ..= r] (no usize underflow!)
+        while dq.front().is_some_and(|&amp;i| i + k &lt;= r) {
+            dq.pop_front();
+        }
+        // 2. Pop back indices with values &lt;= nums[r] (dominated forever)
+        while dq.back().is_some_and(|&amp;i| nums[i] &lt;= nums[r]) {
+            dq.pop_back();
+        }
+        dq.push_back(r);
+        // 3. Front holds max for current full window
+        if r + 1 &gt;= k {
+            res.push(nums[*dq.front().unwrap()]);
+        }
+    }
+    res
+}
+// For sliding window MINIMUM: flip &lt;= to &gt;= in step 2.</code></pre>
+</div>
+</div>
+
+<!-- ==================== GRID / MATRIX ==================== -->
+<div class="section-title" id="sec-grid"><span class="icon">&#128306;</span> Grid / Matrix</div>
+<p class="section-intro">2D grids in Rust require extra care because indices are unsigned (<code>usize</code>): subtracting 1 from 0 panics in debug builds and wraps in release builds. Use <code>checked_add_signed</code> for safe, concise bounds checking.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b><code>Vec&lt;Vec&lt;T&gt;&gt;</code> vs flat 1D <code>vec![0; r * c]</code></b> &mdash; LeetCode passes <code>Vec&lt;Vec&lt;T&gt;&gt;</code>, which allocates one <code>Vec</code> per row. For DP tables, visited arrays, or large grids you allocate yourself, a flat 1D <code>vec![false; rows * cols]</code> indexed at <code>r * cols + c</code> gives a single allocation and superior cache locality.
+<br><br><b>Safe signed offsets</b> &mdash; <code>r.checked_add_signed(dr)</code> (stable since Rust 1.66) returns <code>None</code> on negative underflow, eliminating <code>isize</code> casting bugs and panic risks.
+<br><br><b>Diagonal invariants</b> &mdash; cells on the same main diagonal share <code>r as isize - c as isize</code>; cells on the same anti-diagonal share <code>r + c</code>.
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">4-Dir &amp; 8-Dir Traversal, Grid BFS &amp; Flood Fill</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::collections::VecDeque;
+
+const DIRS4: [(isize, isize); 4] = [(-1, 0), (0, 1), (1, 0), (0, -1)];
+const DIRS8: [(isize, isize); 8] = [
+    (-1, -1), (-1, 0), (-1, 1),
+    ( 0, -1),          ( 0, 1),
+    ( 1, -1), ( 1, 0), ( 1, 1),
+];
+
+// Grid shortest path BFS (0 = open, 1 = wall)
+fn grid_bfs(grid: &amp;[Vec&lt;i32&gt;], start: (usize, usize), goal: (usize, usize)) -&gt; i32 {
+    if grid.is_empty() || grid[0].is_empty() || grid[start.0][start.1] != 0 {
+        return -1;
+    }
+    let (rows, cols) = (grid.len(), grid[0].len());
+    let mut dist = vec![vec![-1; cols]; rows];
+    let mut q = VecDeque::new();
+    dist[start.0][start.1] = 0;
+    q.push_back(start);
+
+    while let Some((r, c)) = q.pop_front() {
+        if (r, c) == goal { return dist[r][c]; }
+        for (dr, dc) in DIRS4 {
+            if let (Some(nr), Some(nc)) = (r.checked_add_signed(dr), c.checked_add_signed(dc)) {
+                if nr &lt; rows &amp;&amp; nc &lt; cols &amp;&amp; grid[nr][nc] == 0 &amp;&amp; dist[nr][nc] == -1 {
+                    dist[nr][nc] = dist[r][c] + 1;  // mark BEFORE push
+                    q.push_back((nr, nc));
+                }
+            }
+        }
+    }
+    -1
+}
+
+// Iterative Flood Fill (avoids stack overflow on 1000x1000 snake grids)
+fn flood_fill(grid: &amp;mut [Vec&lt;i32&gt;], sr: usize, sc: usize, new_color: i32) {
+    let orig = grid[sr][sc];
+    if orig == new_color { return; }
+    let (rows, cols) = (grid.len(), grid[0].len());
+    let mut stack = vec![(sr, sc)];
+    grid[sr][sc] = new_color;
+    while let Some((r, c)) = stack.pop() {
+        for (dr, dc) in DIRS4 {
+            if let (Some(nr), Some(nc)) = (r.checked_add_signed(dr), c.checked_add_signed(dc)) {
+                if nr &lt; rows &amp;&amp; nc &lt; cols &amp;&amp; grid[nr][nc] == orig {
+                    grid[nr][nc] = new_color;
+                    stack.push((nr, nc));
+                }
+            }
+        }
+    }
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Matrix Transpose, 90&deg; Rotate &amp; 2D Prefix Sum</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// In-place 90&deg; clockwise rotation of an n x n matrix: transpose + reverse each row
+fn rotate_90_cw(mat: &amp;mut [Vec&lt;i32&gt;]) {
+    let n = mat.len();
+    for i in 0..n {
+        for j in (i + 1)..n {
+            let tmp = mat[i][j];
+            mat[i][j] = mat[j][i];
+            mat[j][i] = tmp;
+        }
+    }
+    for row in mat.iter_mut() {
+        row.reverse();
+    }
+}
+// For 90&deg; counter-clockwise: reverse each row FIRST, then transpose.
+
+// 2D Prefix Sum: build O(R * C), submatrix query O(1)
+struct PrefixSum2D {
+    pre: Vec&lt;Vec&lt;i64&gt;&gt;,  // (rows + 1) x (cols + 1)
+}
+impl PrefixSum2D {
+    fn new(mat: &amp;[Vec&lt;i32&gt;]) -&gt; Self {
+        let rows = mat.len();
+        let cols = if rows == 0 { 0 } else { mat[0].len() };
+        let mut pre = vec![vec![0i64; cols + 1]; rows + 1];
+        for r in 0..rows {
+            for c in 0..cols {
+                pre[r + 1][c + 1] = mat[r][c] as i64
+                    + pre[r][c + 1] + pre[r + 1][c] - pre[r][c];
+            }
+        }
+        Self { pre }
+    }
+    // Inclusive sum of rectangle [r1..=r2, c1..=c2]
+    fn query(&amp;self, r1: usize, c1: usize, r2: usize, c2: usize) -&gt; i64 {
+        self.pre[r2 + 1][c2 + 1]
+            - self.pre[r1][c2 + 1]
+            - self.pre[r2 + 1][c1]
+            + self.pre[r1][c1]
+    }
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">usize Underflow &amp; mem::swap Double-Borrow on 2D Vec</span>
+  <span class="severity bug">Panic / Compile Error</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// ❌ r - 1 when r == 0 panics in debug mode and wraps to usize::MAX in release!
+// if r - 1 &gt;= 0 { ... }                       // PANIC or always true!
+
+// ✅ Use checked_add_signed (or wrapping_add_signed + &lt; rows check)
+if let Some(nr) = r.checked_add_signed(-1) {
+    // nr is guaranteed in 0..rows
+}
+
+// ❌ std::mem::swap borrows `mat` mutably twice at the same time — won't compile!
+// std::mem::swap(&amp;mut mat[i][j], &amp;mut mat[j][i]);
+
+// ✅ Copy-type swap via temporary variable (zero overhead, borrow-checker clean)
+let tmp = mat[i][j];
+mat[i][j] = mat[j][i];
+mat[j][i] = tmp;
+
+// ✅ For non-Copy types across rows (i &lt; j): use split_at_mut
+let (head, tail) = mat.split_at_mut(j);
+std::mem::swap(&amp;mut head[i][j], &amp;mut tail[0][i]);</code></pre>
+</div>
+</div>
+
+<!-- ==================== LINKED LIST / TREE / GRAPH ==================== -->
+<div class="section-title" id="sec-ds"><span class="icon">&#129521;</span> Linked List / Tree / Graph</div>
+<p class="section-intro">Rust&rsquo;s single-owner memory model directly shapes how pointer structures are written. Learn the three standard idioms: <code>Option&lt;Box&lt;ListNode&gt;&gt;</code> for linked lists, <code>Option&lt;Rc&lt;RefCell&lt;TreeNode&gt;&gt;&gt;</code> for LeetCode binary trees, and <b>index arenas</b> (<code>Vec&lt;Vec&lt;...&gt;&gt;</code>) for graphs and custom trees.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b>Singly-linked lists: <code>Option&lt;Box&lt;ListNode&gt;&gt;</code></b> &mdash; each node owns its successor exclusively. Use <code>.take()</code> to move the next pointer out while leaving <code>None</code> in place, and <code>.as_mut()</code> to advance a mutable cursor.
+<br><br><b>LeetCode binary trees: <code>Option&lt;Rc&lt;RefCell&lt;TreeNode&gt;&gt;&gt;</code></b> &mdash; <code>Rc</code> allows cloning cheap handles to subtrees and <code>RefCell</code> provides runtime-checked interior mutability. Never hold a <code>RefMut</code> guard across recursive calls.
+<br><br><b>Graphs &amp; custom trees: use <code>Vec</code> arenas / adjacency lists</b> &mdash; never build cyclic graphs with <code>Rc&lt;RefCell&lt;Node&gt;&gt;</code> (cycles leak memory and fight the borrow checker). Store nodes in a <code>Vec</code> and reference them by <code>usize</code> index.
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Linked List (Option&lt;Box&lt;ListNode&gt;&gt;) Templates</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">#[derive(PartialEq, Eq, Clone, Debug)]
+pub struct ListNode {
+    pub val: i32,
+    pub next: Option&lt;Box&lt;ListNode&gt;&gt;,
+}
+impl ListNode {
+    pub fn new(val: i32) -&gt; Self { Self { val, next: None } }
+}
+
+// 1. Iterative Reverse using .take() — O(n) time, O(1) space
+fn reverse_list(mut head: Option&lt;Box&lt;ListNode&gt;&gt;) -&gt; Option&lt;Box&lt;ListNode&gt;&gt; {
+    let mut prev = None;
+    while let Some(mut node) = head {
+        head = node.next.take();         // detach rest of list
+        node.next = prev;                // reverse link
+        prev = Some(node);
+    }
+    prev
+}
+
+// 2. Dummy Head + Merge Two Sorted Lists — O(n + m)
+fn merge_two_lists(
+    mut l1: Option&lt;Box&lt;ListNode&gt;&gt;,
+    mut l2: Option&lt;Box&lt;ListNode&gt;&gt;,
+) -&gt; Option&lt;Box&lt;ListNode&gt;&gt; {
+    let mut dummy = Box::new(ListNode::new(0));
+    let mut tail = &amp;mut dummy;
+    while l1.is_some() &amp;&amp; l2.is_some() {
+        let take_l1 = l1.as_ref().unwrap().val &lt;= l2.as_ref().unwrap().val;
+        let src = if take_l1 { &amp;mut l1 } else { &amp;mut l2 };
+        let mut node = src.take().unwrap();
+        *src = node.next.take();
+        tail.next = Some(node);
+        tail = tail.next.as_mut().unwrap();
+    }
+    tail.next = l1.or(l2);
+    dummy.next
+}
+
+// 3. Find middle node (read-only fast/slow pointers)
+// Note: Box enforces unique ownership, so safe Option&lt;Box&lt;ListNode&gt;&gt; cannot have cycles.
+fn middle_val(head: &amp;Option&lt;Box&lt;ListNode&gt;&gt;) -&gt; Option&lt;i32&gt; {
+    let (mut slow, mut fast) = (head, head);
+    while let Some(f) = fast {
+        if let Some(ff) = &amp;f.next {
+            slow = &amp;slow.as_ref().unwrap().next;
+            fast = &amp;ff.next;
+        } else {
+            break;
+        }
+    }
+    slow.as_ref().map(|n| n.val)
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Binary Tree (Option&lt;Rc&lt;RefCell&lt;TreeNode&gt;&gt;&gt;) Templates</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::Rc;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct TreeNode {
+    pub val: i32,
+    pub left: Option&lt;Rc&lt;RefCell&lt;TreeNode&gt;&gt;&gt;,
+    pub right: Option&lt;Rc&lt;RefCell&lt;TreeNode&gt;&gt;&gt;,
+}
+type Tree = Option&lt;Rc&lt;RefCell&lt;TreeNode&gt;&gt;&gt;;
+
+// 1. Recursive DFS (Max Depth) — borrow by &amp;Tree to avoid cloning Rc
+fn max_depth(root: &amp;Tree) -&gt; i32 {
+    match root {
+        None =&gt; 0,
+        Some(node) =&gt; {
+            let n = node.borrow();
+            1 + max_depth(&amp;n.left).max(max_depth(&amp;n.right))
+        }
+    }
+}
+
+// 2. Level-Order BFS
+fn level_order(root: Tree) -&gt; Vec&lt;Vec&lt;i32&gt;&gt; {
+    let mut res = Vec::new();
+    let mut q = VecDeque::new();
+    if let Some(r) = root { q.push_back(r); }
+    while !q.is_empty() {
+        let sz = q.len();
+        let mut lvl = Vec::with_capacity(sz);
+        for _ in 0..sz {
+            let node = q.pop_front().unwrap();
+            let n = node.borrow();
+            lvl.push(n.val);
+            if let Some(l) = &amp;n.left { q.push_back(Rc::clone(l)); }
+            if let Some(r) = &amp;n.right { q.push_back(Rc::clone(r)); }
+        }
+        res.push(lvl);
+    }
+    res
+}
+
+// 3. Lowest Common Ancestor (assumes unique node values or compare via Rc::ptr_eq)
+fn lca(root: &amp;Tree, p: i32, q: i32) -&gt; Tree {
+    let node = root.as_ref()?;
+    let n = node.borrow();
+    if n.val == p || n.val == q {
+        return Some(Rc::clone(node));
+    }
+    let left = lca(&amp;n.left, p, q);
+    let right = lca(&amp;n.right, p, q);
+    match (left, right) {
+        (Some(_), Some(_)) =&gt; Some(Rc::clone(node)),
+        (l, r) =&gt; l.or(r),
+    }
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">RefCell borrow() / borrow_mut() Scoping Trap</span>
+  <span class="severity bug">Runtime Panic</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// ❌ Holding a RefMut across another borrow of the same Rc panics at runtime!
+// fn bad_invert(root: &amp;Tree) {
+//     if let Some(node) = root {
+//         let mut n = node.borrow_mut();  // active mutable borrow
+//         let l = node.borrow().left.clone(); // PANIC: already mutably borrowed!
+//     }
+// }
+
+// ✅ Scope borrows tightly: extract / mutate inside a short block, then recurse
+fn invert_tree(root: &amp;Tree) {
+    if let Some(node) = root {
+        let (left, right) = {
+            let mut n = node.borrow_mut();
+            let l = n.left.take();
+            let r = n.right.take();
+            n.left = r.clone();
+            n.right = l.clone();
+            (r, l)
+        }; // RefMut guard dropped here!
+        invert_tree(&amp;left);
+        invert_tree(&amp;right);
+    }
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Graph Representations, Disconnected Components &amp; Cycle Detection</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Adjacency lists: unweighted &amp; weighted
+let mut adj: Vec&lt;Vec&lt;usize&gt;&gt; = vec![Vec::new(); n];
+for &amp;[u, v] in &amp;edges {
+    adj[u].push(v);
+    adj[v].push(u); // omit for directed graph
+}
+let mut w_adj: Vec&lt;Vec&lt;(usize, i64)&gt;&gt; = vec![Vec::new(); n];
+for &amp;(u, v, w) in &amp;weighted_edges {
+    w_adj[u].push((v, w));
+}
+
+// Undirected cycle detection + connected components loop
+fn has_undirected_cycle(n: usize, adj: &amp;[Vec&lt;usize&gt;]) -&gt; bool {
+    fn dfs(u: usize, parent: Option&lt;usize&gt;, adj: &amp;[Vec&lt;usize&gt;], vis: &amp;mut [bool]) -&gt; bool {
+        vis[u] = true;
+        for &amp;v in &amp;adj[u] {
+            if !vis[v] {
+                if dfs(v, Some(u), adj, vis) { return true; }
+            } else if Some(v) != parent {
+                return true; // back-edge to non-parent =&gt; cycle
+            }
+        }
+        false
+    }
+    let mut vis = vec![false; n];
+    (0..n).any(|u| !vis[u] &amp;&amp; dfs(u, None, adj, &amp;mut vis))
+}
+
+// Directed cycle detection: 3-color DFS (0 = unvisited, 1 = visiting, 2 = done)
+fn has_directed_cycle(n: usize, adj: &amp;[Vec&lt;usize&gt;]) -&gt; bool {
+    fn dfs(u: usize, adj: &amp;[Vec&lt;usize&gt;], color: &amp;mut [u8]) -&gt; bool {
+        color[u] = 1; // on current recursion stack
+        for &amp;v in &amp;adj[u] {
+            if color[v] == 1 || (color[v] == 0 &amp;&amp; dfs(v, adj, color)) {
+                return true;
+            }
+        }
+        color[u] = 2; // fully explored
+        false
+    }
+    let mut color = vec![0u8; n];
+    (0..n).any(|u| color[u] == 0 &amp;&amp; dfs(u, adj, &amp;mut color))
+}</code></pre>
+</div>
+</div>
+
+<!-- ==================== ALGORITHM PATTERNS ==================== -->
+<div class="section-title" id="sec-patterns"><span class="icon">&#127919;</span> Algorithm Patterns</div>
+<p class="section-intro">Core algorithmic templates in idiomatic, overflow-safe, borrow-checker-clean Rust. Mastering these nine families covers the vast majority of interview and competitive programming problems.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Two Pointers &amp; Sliding Window (Fixed &amp; Variable)</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// 1. Converging Two Pointers on sorted slice (guard empty before len() - 1!)
+fn two_sum_sorted(nums: &amp;[i32], target: i32) -&gt; Option&lt;(usize, usize)&gt; {
+    if nums.len() &lt; 2 { return None; }
+    let (mut l, mut r) = (0, nums.len() - 1);
+    while l &lt; r {
+        let sum = nums[l] as i64 + nums[r] as i64;
+        match sum.cmp(&amp;(target as i64)) {
+            std::cmp::Ordering::Equal =&gt; return Some((l, r)),
+            std::cmp::Ordering::Less =&gt; l += 1,
+            std::cmp::Ordering::Greater =&gt; r -= 1,
+        }
+    }
+    None
+}
+
+// 2. Fixed-Size Sliding Window (max sum of subarray of length k)
+fn max_window_sum(nums: &amp;[i32], k: usize) -&gt; Option&lt;i64&gt; {
+    if k == 0 || k &gt; nums.len() { return None; }
+    let mut sum: i64 = nums[..k].iter().map(|&amp;x| x as i64).sum();
+    let mut best = sum;
+    for r in k..nums.len() {
+        sum += nums[r] as i64 - nums[r - k] as i64;
+        best = best.max(sum);
+    }
+    Some(best)
+}
+
+// 3. Variable-Size Sliding Window (longest subarray with sum &lt;= limit, nums &gt;= 0)
+fn longest_subarray_le(nums: &amp;[i32], limit: i64) -&gt; usize {
+    let (mut l, mut sum, mut best) = (0usize, 0i64, 0usize);
+    for r in 0..nums.len() {
+        sum += nums[r] as i64;
+        while sum &gt; limit &amp;&amp; l &lt;= r {
+            sum -= nums[l] as i64;
+            l += 1;
+        }
+        best = best.max(r + 1 - l);
+    }
+    best
+}
+// Exact-match window counter (e.g., Min Window Substring):
+// Increment `formed` only when win[c] == need[c] AFTER win[c] += 1.
+// Decrement `formed` only when win[lc] == need[lc] BEFORE win[lc] -= 1.</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Prefix Sum &amp; Difference Array</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::collections::HashMap;
+
+// 1. 1D Prefix Sum: pre[0] = 0, sum(l..r) = pre[r] - pre[l]
+let mut pre = vec![0i64; nums.len() + 1];
+for (i, &amp;x) in nums.iter().enumerate() {
+    pre[i + 1] = pre[i] + x as i64;
+}
+let range_sum = pre[r] - pre[l];  // half-open [l, r)
+
+// 2. Count Subarrays with Sum == k (works with negative numbers!) — O(n)
+fn subarray_sum_eq_k(nums: &amp;[i32], k: i64) -&gt; i64 {
+    let mut seen: HashMap&lt;i64, i64&gt; = HashMap::from([(0, 1)]);
+    let (mut prefix, mut count) = (0i64, 0i64);
+    for &amp;x in nums {
+        prefix += x as i64;
+        if let Some(&amp;c) = seen.get(&amp;(prefix - k)) {
+            count += c;
+        }
+        *seen.entry(prefix).or_insert(0) += 1;
+    }
+    count
+}
+
+// 3. Difference Array: O(1) range add on [l..=r], O(n) final reconstruction
+fn apply_range_adds(n: usize, updates: &amp;[(usize, usize, i64)]) -&gt; Vec&lt;i64&gt; {
+    let mut diff = vec![0i64; n + 1];
+    for &amp;(l, r, val) in updates {
+        diff[l] += val;
+        if r + 1 &lt; n { diff[r + 1] -= val; }
+    }
+    let mut res = vec![0i64; n];
+    let mut running = 0i64;
+    for i in 0..n {
+        running += diff[i];
+        res[i] = running;
+    }
+    res
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Binary Search on Answer (Monotonic Predicate)</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Pattern A: Find MINIMUM x in [lo, hi] where ok(x) is true
+// Predicate shape: false, false, ..., false, TRUE, true, ...
+fn min_feasible&lt;F: Fn(i64) -&gt; bool&gt;(mut lo: i64, mut hi: i64, ok: F) -&gt; i64 {
+    while lo &lt; hi {
+        let mid = lo + (hi - lo) / 2;     // lower mid (prevents overflow &amp; inf loop)
+        if ok(mid) {
+            hi = mid;                     // mid works; try smaller
+        } else {
+            lo = mid + 1;                 // mid fails; must go strictly right
+        }
+    }
+    lo
+}
+
+// Pattern B: Find MAXIMUM x in [lo, hi] where ok(x) is true
+// Predicate shape: true, true, ..., TRUE, false, false, ...
+fn max_feasible&lt;F: Fn(i64) -&gt; bool&gt;(mut lo: i64, mut hi: i64, ok: F) -&gt; i64 {
+    while lo &lt; hi {
+        let mid = lo + (hi - lo + 1) / 2; // UPPER mid! Essential when lo = mid
+        if ok(mid) {
+            lo = mid;                     // mid works; try larger
+        } else {
+            hi = mid - 1;                 // mid fails; must go strictly left
+        }
+    }
+    lo
+}
+// Note: Ensure at least one value in [lo, hi] satisfies ok(x) before returning lo,
+// or verify ok(lo) afterward if "no solution" is possible.</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Monotonic Stack &mdash; Next Greater Element &amp; Histogram</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// 1. Next Greater Element to the right — O(n) (decreasing stack of indices)
+fn next_greater(nums: &amp;[i32]) -&gt; Vec&lt;i32&gt; {
+    let mut res = vec![-1; nums.len()];
+    let mut stk: Vec&lt;usize&gt; = Vec::new();
+    for i in 0..nums.len() {
+        while let Some(&amp;top) = stk.last() {
+            if nums[top] &gt;= nums[i] { break; }
+            res[top] = nums[i];
+            stk.pop();
+        }
+        stk.push(i);
+    }
+    res
+}
+// For Next Smaller Element: flip &gt;= to &lt;= (increasing stack).
+
+// 2. Largest Rectangle in Histogram — O(n) (increasing stack + sentinel 0)
+fn largest_rectangle(heights: &amp;[i32]) -&gt; i64 {
+    let n = heights.len();
+    let mut stk: Vec&lt;usize&gt; = Vec::new();
+    let mut best: i64 = 0;
+    for i in 0..=n {
+        let cur = if i == n { 0 } else { heights[i] };
+        while let Some(&amp;top) = stk.last() {
+            if heights[top] &lt;= cur { break; }
+            stk.pop();
+            let h = heights[top] as i64;
+            let w = match stk.last() {
+                Some(&amp;left) =&gt; (i - left - 1) as i64,
+                None =&gt; i as i64,
+            };
+            best = best.max(h * w);
+        }
+        stk.push(i);
+    }
+    best
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Topological Sort &mdash; Kahn&rsquo;s BFS + Cycle Detection</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::collections::VecDeque;
+
+// Directed edges (u, v) mean u must come before v.
+// Returns Some(topo_order) if DAG, or None if a cycle exists. O(V + E).
+fn topo_sort(n: usize, edges: &amp;[(usize, usize)]) -&gt; Option&lt;Vec&lt;usize&gt;&gt; {
+    let mut adj = vec![Vec::new(); n];
+    let mut in_deg = vec![0usize; n];
+    for &amp;(u, v) in edges {
+        adj[u].push(v);
+        in_deg[v] += 1;
+    }
+
+    let mut q: VecDeque&lt;usize&gt; = (0..n).filter(|&amp;u| in_deg[u] == 0).collect();
+    let mut order = Vec::with_capacity(n);
+
+    while let Some(u) = q.pop_front() {
+        order.push(u);
+        for &amp;v in &amp;adj[u] {
+            in_deg[v] -= 1;
+            if in_deg[v] == 0 {
+                q.push_back(v);
+            }
+        }
+    }
+    if order.len() == n { Some(order) } else { None }
+}
+// For lexicographically smallest topo order: swap VecDeque for BinaryHeap&lt;Reverse&lt;usize&gt;&gt;.</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Interval Patterns &mdash; Merge, Sweep Line &amp; Greedy</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// 1. Merge Overlapping Intervals — sort by start
+fn merge_intervals(mut ivs: Vec&lt;[i32; 2]&gt;) -&gt; Vec&lt;[i32; 2]&gt; {
+    ivs.sort_unstable_by_key(|iv| iv[0]);
+    let mut out: Vec&lt;[i32; 2]&gt; = Vec::new();
+    for iv in ivs {
+        if let Some(last) = out.last_mut() {
+            if iv[0] &lt;= last[1] {
+                last[1] = last[1].max(iv[1]);
+                continue;
+            }
+        }
+        out.push(iv);
+    }
+    out
+}
+
+// 2. Min Meeting Rooms (Sweep Line) — process end (-1) before start (+1) at ties
+fn min_meeting_rooms(ivs: &amp;[[i32; 2]]) -&gt; i32 {
+    let mut events = Vec::with_capacity(ivs.len() * 2);
+    for &amp;[s, e] in ivs {
+        events.push((s, 1));
+        events.push((e, -1));
+    }
+    events.sort_unstable(); // tuple order puts (t, -1) before (t, 1) automatically!
+    let (mut cur, mut best) = (0, 0);
+    for (_, delta) in events {
+        cur += delta;
+        best = best.max(cur);
+    }
+    best
+}
+
+// 3. Max Non-Overlapping Intervals (Greedy) — sort by END time
+fn max_non_overlapping(mut ivs: Vec&lt;[i32; 2]&gt;) -&gt; usize {
+    ivs.sort_unstable_by_key(|iv| iv[1]);
+    let (mut count, mut prev_end) = (0usize, i32::MIN);
+    for [s, e] in ivs {
+        if s &gt;= prev_end {
+            count += 1;
+            prev_end = e;
+        }
+    }
+    count
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Backtracking &mdash; Subsets, Combinations &amp; Permutations</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// 1. Subsets with duplicate pruning (MUST sort first!)
+fn subsets_with_dup(mut nums: Vec&lt;i32&gt;) -&gt; Vec&lt;Vec&lt;i32&gt;&gt; {
+    nums.sort_unstable();
+    fn dfs(nums: &amp;[i32], start: usize, path: &amp;mut Vec&lt;i32&gt;, res: &amp;mut Vec&lt;Vec&lt;i32&gt;&gt;) {
+        res.push(path.clone());
+        for i in start..nums.len() {
+            // i &gt; start (NOT i &gt; 0): skip duplicates only at the same tree level
+            if i &gt; start &amp;&amp; nums[i] == nums[i - 1] { continue; }
+            path.push(nums[i]);
+            dfs(nums, i + 1, path, res);
+            path.pop();
+        }
+    }
+    let mut res = Vec::new();
+    dfs(&amp;nums, 0, &amp;mut Vec::new(), &amp;mut res);
+    res
+}
+
+// 2. Permutations using `used: &amp;mut [bool]`
+fn permute(nums: &amp;[i32]) -&gt; Vec&lt;Vec&lt;i32&gt;&gt; {
+    fn dfs(nums: &amp;[i32], used: &amp;mut [bool], path: &amp;mut Vec&lt;i32&gt;, res: &amp;mut Vec&lt;Vec&lt;i32&gt;&gt;) {
+        if path.len() == nums.len() {
+            res.push(path.clone());
+            return;
+        }
+        for i in 0..nums.len() {
+            if used[i] { continue; }
+            used[i] = true;
+            path.push(nums[i]);
+            dfs(nums, used, path, res);
+            path.pop();
+            used[i] = false;
+        }
+    }
+    let mut res = Vec::new();
+    dfs(nums, &amp;mut vec![false; nums.len()], &amp;mut Vec::new(), &amp;mut res);
+    res
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Dynamic Programming &mdash; Tabulation, Knapsack &amp; Memoization</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// 1. Space-optimized 1D DP (House Robber) — O(n) time, O(1) space
+fn house_robber(nums: &amp;[i32]) -&gt; i64 {
+    let (mut prev2, mut prev1) = (0i64, 0i64);
+    for &amp;x in nums {
+        let cur = prev1.max(prev2 + x as i64);
+        prev2 = prev1;
+        prev1 = cur;
+    }
+    prev1
+}
+
+// 2. 0/1 Knapsack (each item at most once) -&gt; inner loop BACKWARD
+fn knapsack_01(items: &amp;[(usize, i64)], cap: usize) -&gt; i64 {
+    let mut dp = vec![0i64; cap + 1];
+    for &amp;(w, val) in items {
+        for c in (w..=cap).rev() {
+            dp[c] = dp[c].max(dp[c - w] + val);
+        }
+    }
+    dp[cap]
+}
+
+// 3. Unbounded Knapsack / Coin Change (reusable coins) -&gt; inner loop FORWARD
+fn coin_change(coins: &amp;[usize], amount: usize) -&gt; i32 {
+    const INF: i32 = i32::MAX / 2;
+    let mut dp = vec![INF; amount + 1];
+    dp[0] = 0;
+    for &amp;coin in coins {
+        for a in coin..=amount {
+            dp[a] = dp[a].min(dp[a - coin] + 1);
+        }
+    }
+    if dp[amount] &gt;= INF { -1 } else { dp[amount] }
+}
+
+// 4. Top-Down Memoization (2D table with Option&lt;i64&gt;) — LCS example
+fn lcs(a: &amp;[u8], b: &amp;[u8]) -&gt; i64 {
+    fn solve(i: usize, j: usize, a: &amp;[u8], b: &amp;[u8], memo: &amp;mut [Vec&lt;Option&lt;i64&gt;&gt;]) -&gt; i64 {
+        if i == a.len() || j == b.len() { return 0; }
+        if let Some(v) = memo[i][j] { return v; }
+        let ans = if a[i] == b[j] {
+            1 + solve(i + 1, j + 1, a, b, memo)
+        } else {
+            solve(i + 1, j, a, b, memo).max(solve(i, j + 1, a, b, memo))
+        };
+        memo[i][j] = Some(ans);
+        ans
+    }
+    let mut memo = vec![vec![None; b.len()]; a.len()];
+    solve(0, 0, a, b, &amp;mut memo)
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Palindrome, Frequency Arrays, Kadane&rsquo;s &amp; Early-Return Checklist</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// 1. ASCII string palindrome (two pointers on &amp;[u8])
+fn is_palindrome(s: &amp;[u8]) -&gt; bool {
+    if s.len() &lt; 2 { return true; }
+    let (mut l, mut r) = (0, s.len() - 1);
+    while l &lt; r {
+        if s[l] != s[r] { return false; }
+        l += 1;
+        r -= 1;
+    }
+    true
+}
+
+// 2. Integer palindrome (half-reversal, no String allocation, overflow-safe)
+fn is_int_palindrome(mut x: i32) -&gt; bool {
+    if x &lt; 0 || (x % 10 == 0 &amp;&amp; x != 0) { return false; }
+    let mut rev = 0;
+    while x &gt; rev {
+        rev = rev * 10 + x % 10;
+        x /= 10;
+    }
+    x == rev || x == rev / 10
+}
+
+// 3. Expand around center (returns max length; use isize so l can reach -1)
+fn expand(s: &amp;[u8], mut l: isize, mut r: isize) -&gt; usize {
+    let n = s.len() as isize;
+    while l &gt;= 0 &amp;&amp; r &lt; n &amp;&amp; s[l as usize] == s[r as usize] {
+        l -= 1;
+        r += 1;
+    }
+    (r - l - 1) as usize
+}
+
+// 4. Kadane's Max Subarray (init from nums[0], NOT 0, to handle all-negative arrays!)
+fn max_subarray(nums: &amp;[i32]) -&gt; i64 {
+    let (mut best, mut cur) = (nums[0] as i64, nums[0] as i64);
+    for &amp;x in &amp;nums[1..] {
+        let v = x as i64;
+        cur = v.max(cur + v);
+        best = best.max(cur);
+    }
+    best
+}
+
+// 5. Stack-allocated Frequency Arrays (zero heap allocation, O(1) equality check)
+let mut freq26 = [0i32; 26];
+for b in s.bytes() { freq26[(b - b'a') as usize] += 1; }
+let mut freq128 = [0i32; 128];
+
+// 6. Early-return checklist before indexing or subtracting from usize:
+// if nums.is_empty() { return ...; }
+// if k == 0 || k &gt; nums.len() { return ...; }
+// if root.is_none() || head.is_none() { return ...; }</code></pre>
+</div>
+</div>
+
+<!-- ==================== ADVANCED GRAPH ALGORITHMS & DATA STRUCTURES ==================== -->
+<div class="section-title" id="sec-advanced"><span class="icon">&#9889;</span> Advanced Graph Algorithms &amp; Data Structures</div>
+<p class="section-intro">Self-contained, battle-tested Rust templates for medium/hard DSA problems: arena Trie, Union-Find (DSU), shortest paths (Dijkstra, Bellman-Ford, Floyd-Warshall), MST (Kruskal), mutable range queries (Segment Tree, Fenwick Tree), and number theory (Sieve, modular exponentiation &amp; <code>nCr mod p</code>).</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Trie (Arena Vec&lt;TrieNode&gt;) &mdash; O(L) Insert / Search / Prefix</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Index-based arena Trie: zero Rc&lt;RefCell&gt; overhead, cache-friendly, no recursion.
+#[derive(Default)]
+struct TrieNode {
+    children: [Option&lt;usize&gt;; 26],
+    is_end: bool,
+}
+
+struct Trie {
+    nodes: Vec&lt;TrieNode&gt;,
+}
+
+impl Trie {
+    fn new() -&gt; Self {
+        Self { nodes: vec![TrieNode::default()] } // node 0 = root
+    }
+
+    fn insert(&amp;mut self, word: &amp;str) {
+        let mut cur = 0;
+        for b in word.bytes() {
+            let idx = (b - b'a') as usize;
+            let next = match self.nodes[cur].children[idx] {
+                Some(id) =&gt; id,
+                None =&gt; {
+                    let id = self.nodes.len();
+                    self.nodes.push(TrieNode::default());
+                    self.nodes[cur].children[idx] = Some(id);
+                    id
+                }
+            };
+            cur = next;
+        }
+        self.nodes[cur].is_end = true;
+    }
+
+    fn find_node(&amp;self, s: &amp;str) -&gt; Option&lt;usize&gt; {
+        let mut cur = 0;
+        for b in s.bytes() {
+            cur = self.nodes[cur].children[(b - b'a') as usize]?;
+        }
+        Some(cur)
+    }
+
+    fn search(&amp;self, word: &amp;str) -&gt; bool {
+        self.find_node(word).is_some_and(|id| self.nodes[id].is_end)
+    }
+
+    fn starts_with(&amp;self, prefix: &amp;str) -&gt; bool {
+        self.find_node(prefix).is_some()
+    }
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Union-Find / Disjoint Set Union (DSU) &mdash; O(&alpha;(n))</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Path compression + union by size + live component count
+struct Dsu {
+    parent: Vec&lt;usize&gt;,
+    size: Vec&lt;usize&gt;,
+    components: usize,
+}
+
+impl Dsu {
+    fn new(n: usize) -&gt; Self {
+        Self {
+            parent: (0..n).collect(),
+            size: vec![1; n],
+            components: n,
+        }
+    }
+
+    fn find(&amp;mut self, x: usize) -&gt; usize {
+        if self.parent[x] != x {
+            let p = self.parent[x];
+            let root = self.find(p);
+            self.parent[x] = root;
+        }
+        self.parent[x]
+    }
+
+    // Returns true if a and b were in different sets and are now merged
+    fn union(&amp;mut self, a: usize, b: usize) -&gt; bool {
+        let (mut ra, mut rb) = (self.find(a), self.find(b));
+        if ra == rb { return false; }
+        if self.size[ra] &lt; self.size[rb] {
+            std::mem::swap(&amp;mut ra, &amp;mut rb);
+        }
+        self.parent[rb] = ra;
+        self.size[ra] += self.size[rb];
+        self.components -= 1;
+        true
+    }
+
+    fn connected(&amp;mut self, a: usize, b: usize) -&gt; bool {
+        self.find(a) == self.find(b)
+    }
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Dijkstra&rsquo;s Shortest Path &mdash; O((V + E) log V)</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+// Non-negative edge weights only! adj[u] holds (neighbor, weight).
+fn dijkstra(n: usize, adj: &amp;[Vec&lt;(usize, i64)&gt;], src: usize) -&gt; Vec&lt;i64&gt; {
+    const INF: i64 = i64::MAX / 4;
+    let mut dist = vec![INF; n];
+    let mut pq: BinaryHeap&lt;Reverse&lt;(i64, usize)&gt;&gt; = BinaryHeap::new();
+
+    dist[src] = 0;
+    pq.push(Reverse((0, src)));
+
+    while let Some(Reverse((d, u))) = pq.pop() {
+        if d &gt; dist[u] { continue; }         // skip stale heap entry (lazy deletion)
+        for &amp;(v, w) in &amp;adj[u] {
+            let nd = d + w;
+            if nd &lt; dist[v] {
+                dist[v] = nd;
+                pq.push(Reverse((nd, v)));
+            }
+        }
+    }
+    dist // dist[i] == INF =&gt; unreachable
+}</code></pre>
+<div class="warn-note"><b>Non-negative weights only:</b> Dijkstra silently returns wrong answers (or loops) if any reachable edge has negative weight. Use Bellman-Ford when negative weights exist.</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Bellman-Ford &mdash; Negative Weights &amp; Cycle Detection O(V&middot;E)</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// edges: (u, v, weight). Handles negative weights.
+// Returns None if a negative-weight cycle is reachable from src.
+fn bellman_ford(n: usize, edges: &amp;[(usize, usize, i64)], src: usize) -&gt; Option&lt;Vec&lt;i64&gt;&gt; {
+    if n == 0 { return Some(Vec::new()); }
+    const INF: i64 = i64::MAX / 4;
+    let mut dist = vec![INF; n];
+    dist[src] = 0;
+
+    // Relax all edges V - 1 times (clamp at -INF to prevent i64 underflow on neg cycles)
+    for _ in 0..n.saturating_sub(1) {
+        let mut updated = false;
+        for &amp;(u, v, w) in edges {
+            if dist[u] &lt; INF {
+                let nd = dist[u].saturating_add(w);
+                if nd &lt; dist[v] {
+                    dist[v] = nd.max(-INF);
+                    updated = true;
+                }
+            }
+        }
+        if !updated { break; }
+    }
+
+    // V-th pass: any further relaxation proves a reachable negative cycle
+    for &amp;(u, v, w) in edges {
+        if dist[u] &lt; INF &amp;&amp; dist[u].saturating_add(w) &lt; dist[v] {
+            return None;
+        }
+    }
+    Some(dist)
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Floyd-Warshall &mdash; All-Pairs Shortest Path O(V&sup3;)</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// edges: (u, v, weight). Handles negative edges (not negative cycles).
+fn floyd_warshall(n: usize, edges: &amp;[(usize, usize, i64)]) -&gt; Vec&lt;Vec&lt;i64&gt;&gt; {
+    const INF: i64 = i64::MAX / 4;
+    let mut dist = vec![vec![INF; n]; n];
+    for i in 0..n {
+        dist[i][i] = 0;
+    }
+    for &amp;(u, v, w) in edges {
+        dist[u][v] = dist[u][v].min(w);      // min() handles parallel edges
+    }
+    // Intermediate node k MUST be the outermost loop!
+    for k in 0..n {
+        for i in 0..n {
+            if dist[i][k] == INF { continue; }
+            for j in 0..n {
+                if dist[k][j] &lt; INF {
+                    // Clamp at -INF so negative cycles cannot exponentially underflow i64
+                    let nd = dist[i][k].saturating_add(dist[k][j]).max(-INF);
+                    if nd &lt; dist[i][j] {
+                        dist[i][j] = nd;
+                    }
+                }
+            }
+        }
+    }
+    // Negative cycle exists iff any diagonal entry dropped below 0: (0..n).any(|i| dist[i][i] &lt; 0)
+    dist
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Kruskal&rsquo;s MST &mdash; Minimum Spanning Tree O(E log E)</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// edges: (weight, u, v). Uses Dsu defined above.
+// Returns Some(total_weight) if connected, None if disconnected.
+fn kruskal_mst(n: usize, mut edges: Vec&lt;(i64, usize, usize)&gt;) -&gt; Option&lt;i64&gt; {
+    if n &lt;= 1 { return Some(0); }
+    edges.sort_unstable_by_key(|&amp;(w, _, _)| w);
+    let mut dsu = Dsu::new(n);
+    let (mut total, mut used) = (0i64, 0usize);
+
+    for (w, u, v) in edges {
+        if dsu.union(u, v) {
+            total += w;
+            used += 1;
+            if used == n - 1 {
+                return Some(total);
+            }
+        }
+    }
+    None
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Segment Tree &mdash; Point Update &amp; Range Query O(log n)</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Iterative bottom-up Segment Tree (0-indexed). Half-open range queries [l, r).
+struct SegTree {
+    n: usize,
+    tree: Vec&lt;i64&gt;,
+}
+
+impl SegTree {
+    fn new(nums: &amp;[i64]) -&gt; Self {
+        let n = nums.len();
+        let mut tree = vec![0i64; 2 * n];
+        tree[n..2 * n].copy_from_slice(nums);
+        for i in (1..n).rev() {
+            tree[i] = tree[i &lt;&lt; 1] + tree[i &lt;&lt; 1 | 1];
+        }
+        Self { n, tree }
+    }
+
+    // Set index i to val — O(log n)
+    fn update(&amp;mut self, mut i: usize, val: i64) {
+        i += self.n;
+        self.tree[i] = val;
+        while i &gt; 1 {
+            i &gt;&gt;= 1;
+            self.tree[i] = self.tree[i &lt;&lt; 1] + self.tree[i &lt;&lt; 1 | 1];
+        }
+    }
+
+    // Sum over half-open range [l, r) — O(log n)
+    fn query(&amp;self, mut l: usize, mut r: usize) -&gt; i64 {
+        let mut res = 0i64;
+        l += self.n;
+        r += self.n;
+        while l &lt; r {
+            if l &amp; 1 == 1 { res += self.tree[l]; l += 1; }
+            if r &amp; 1 == 1 { r -= 1; res += self.tree[r]; }
+            l &gt;&gt;= 1;
+            r &gt;&gt;= 1;
+        }
+        res
+    }
+}
+// For range-min/max: replace `+` with `.min()`/`.max()` and init `res` to i64::MAX / i64::MIN.</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Fenwick Tree (Binary Indexed Tree) &mdash; O(log n)</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// 1-indexed Fenwick Tree: point add + prefix / range sum.
+// Uses i &amp; i.wrapping_neg() to isolate lowest set bit safely on unsigned usize!
+struct Bit {
+    n: usize,
+    tree: Vec&lt;i64&gt;,
+}
+
+impl Bit {
+    fn new(n: usize) -&gt; Self {
+        Self { n, tree: vec![0; n + 1] }
+    }
+
+    // Add delta to 1-based index i (1 &lt;= i &lt;= n)
+    fn add(&amp;mut self, mut i: usize, delta: i64) {
+        debug_assert!(i &gt;= 1 &amp;&amp; i &lt;= self.n);
+        while i &lt;= self.n {
+            self.tree[i] += delta;
+            i += i &amp; i.wrapping_neg();
+        }
+    }
+
+    // Prefix sum [1..=i]
+    fn prefix_sum(&amp;self, mut i: usize) -&gt; i64 {
+        let mut sum = 0;
+        while i &gt; 0 {
+            sum += self.tree[i];
+            i -= i &amp; i.wrapping_neg();
+        }
+        sum
+    }
+
+    // Inclusive range sum [l..=r] (1 &lt;= l &lt;= r &lt;= n)
+    fn range_sum(&amp;self, l: usize, r: usize) -&gt; i64 {
+        if l &gt; r { return 0; }
+        self.prefix_sum(r) - self.prefix_sum(l.saturating_sub(1))
+    }
+}
+// Ideal for inversion counts, dynamic frequency ranks, and 1D range sums.</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Sieve of Eratosthenes &mdash; Primes up to n O(n log log n)</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Returns all primes &lt;= n in O(n log log n) time and O(n) space
+fn sieve_primes(n: usize) -&gt; Vec&lt;usize&gt; {
+    if n &lt; 2 { return Vec::new(); }
+    let mut is_prime = vec![true; n + 1];
+    is_prime[0] = false;
+    is_prime[1] = false;
+
+    let mut p = 2;
+    while p &lt;= n / p {                     // overflow-safe equivalent of p * p &lt;= n
+        if is_prime[p] {
+            for multiple in (p * p..=n).step_by(p) {
+                is_prime[multiple] = false;
+            }
+        }
+        p += 1;
+    }
+    (2..=n).filter(|&amp;i| is_prime[i]).collect()
+}
+// Tip: store `spf[i]` (smallest prime factor) instead of `bool` to factorize
+// any number &lt;= n in O(log x) time via repeated division x /= spf[x].</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Modular Exponentiation, Modular Inverse &amp; nCr mod p</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">const MOD: u64 = 1_000_000_007;
+
+// Binary exponentiation: (base^exp) % m in O(log exp), u128 prevents overflow
+fn mod_pow(base: u64, mut exp: u64, m: u64) -&gt; u64 {
+    let m128 = m as u128;
+    let mut res: u128 = 1 % m128;
+    let mut b: u128 = (base % m) as u128;
+    while exp &gt; 0 {
+        if exp &amp; 1 == 1 {
+            res = (res * b) % m128;
+        }
+        b = (b * b) % m128;
+        exp &gt;&gt;= 1;
+    }
+    res as u64
+}
+
+// Modular inverse via Fermat's Little Theorem (requires prime p and a % p != 0)
+fn mod_inv(a: u64, p: u64) -&gt; u64 {
+    mod_pow(a, p - 2, p)
+}
+
+// Precompute factorials &amp; inverse factorials in O(n) for O(1) nCr queries
+struct Comb {
+    fact: Vec&lt;u64&gt;,
+    inv_fact: Vec&lt;u64&gt;,
+}
+impl Comb {
+    fn new(n: usize) -&gt; Self {
+        let mut fact = vec![1u64; n + 1];
+        for i in 1..=n {
+            fact[i] = fact[i - 1] * i as u64 % MOD;
+        }
+        let mut inv_fact = vec![1u64; n + 1];
+        inv_fact[n] = mod_inv(fact[n], MOD);
+        for i in (1..=n).rev() {
+            inv_fact[i - 1] = inv_fact[i] * i as u64 % MOD;
+        }
+        Self { fact, inv_fact }
+    }
+
+    fn ncr(&amp;self, n: usize, r: usize) -&gt; u64 {
+        if r &gt; n { return 0; }
+        self.fact[n] * self.inv_fact[r] % MOD * self.inv_fact[n - r] % MOD
+    }
+}</code></pre>
+</div>
+</div>
+
+<!-- ==================== ALGORITHM MENTAL MODELS ==================== -->
+<div class="section-title" id="sec-mental"><span class="icon">&#129504;</span> Algorithm Mental Models</div>
+<p class="section-intro">Fast decision frameworks for translating problem signals and input constraints into the right algorithm and Rust container before writing a single line of code.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Signal &rarr; Pattern &rarr; Rust Data Structure</span>
+</div>
+<div class="card-body">
+<table class="ctable ctable-cmp">
+<thead><tr><th>Problem Signal</th><th>Pattern</th><th>Rust Data Structure</th><th>Time</th></tr></thead>
+<tbody>
+<tr><td>Sorted array, pair/triplet sum</td><td>Two Pointers</td><td><code>&amp;[T]</code> indices <code>l, r</code></td><td class="tc-n">O(n) / O(n&sup2;)</td></tr>
+<tr><td>Contiguous subarray / substring constraint</td><td>Sliding Window</td><td><code>[i32; 26]</code> / <code>HashMap</code></td><td class="tc-n">O(n)</td></tr>
+<tr><td>Subarray sum == k (with negatives)</td><td>Prefix Sum + Map</td><td><code>HashMap&lt;i64, i64&gt;</code></td><td class="tc-n">O(n)</td></tr>
+<tr><td>Static range sums / range updates</td><td>Prefix Sum / Diff Array</td><td><code>Vec&lt;i64&gt;</code></td><td class="tc-1">O(1) query</td></tr>
+<tr><td>Mutable range sum / min / max</td><td>Segment Tree / BIT</td><td><code>Vec&lt;i64&gt;</code></td><td class="tc-logn">O(log n)</td></tr>
+<tr><td>Minimize the maximum / monotonic check</td><td>Binary Search on Answer</td><td><code>lo</code> / <code>hi</code> bounds</td><td class="tc-nlogn">O(n log U)</td></tr>
+<tr><td>Next greater/smaller, histogram, spans</td><td>Monotonic Stack</td><td><code>Vec&lt;usize&gt;</code></td><td class="tc-n">O(n)</td></tr>
+<tr><td>Sliding window max / min</td><td>Monotonic Deque</td><td><code>VecDeque&lt;usize&gt;</code></td><td class="tc-n">O(n)</td></tr>
+<tr><td>Top-K, K-way merge, streaming median</td><td>Heap / Two Heaps</td><td><code>BinaryHeap&lt;Reverse&lt;T&gt;&gt;</code></td><td class="tc-nlogn">O(n log k)</td></tr>
+<tr><td>Predecessor / successor / dynamic order</td><td>Balanced Tree</td><td><code>BTreeSet</code> / <code>BTreeMap</code></td><td class="tc-logn">O(log n)</td></tr>
+<tr><td>Unweighted shortest path / min steps</td><td>BFS (level-by-level)</td><td><code>VecDeque</code> + <code>Vec&lt;i32&gt;</code></td><td class="tc-n">O(V + E)</td></tr>
+<tr><td>Weighted shortest path (w &ge; 0)</td><td>Dijkstra</td><td><code>BinaryHeap&lt;Reverse&lt;(i64, usize)&gt;&gt;</code></td><td class="tc-nlogn">O((V+E) log V)</td></tr>
+<tr><td>Negative weights / negative cycle</td><td>Bellman-Ford / Floyd</td><td>Edge list / 2D <code>Vec</code></td><td class="tc-n">O(V&middot;E) / O(V&sup3;)</td></tr>
+<tr><td>Dynamic connectivity / MST / components</td><td>Union-Find / Kruskal</td><td><code>Dsu</code> (<code>Vec&lt;usize&gt;</code>)</td><td class="tc-1">O(&alpha;(n)) / O(E log E)</td></tr>
+<tr><td>Task ordering / prerequisites / DAG</td><td>Kahn&rsquo;s Topo Sort</td><td><code>VecDeque</code> + <code>in_deg</code></td><td class="tc-n">O(V + E)</td></tr>
+<tr><td>Prefix lookup / word dictionary</td><td>Trie</td><td>Arena <code>Vec&lt;TrieNode&gt;</code></td><td class="tc-n">O(L)</td></tr>
+<tr><td>Overlapping schedules / intervals</td><td>Sort + Merge / Sweep</td><td><code>Vec&lt;[i32; 2]&gt;</code></td><td class="tc-nlogn">O(n log n)</td></tr>
+<tr><td>All subsets / permutations / combos</td><td>Backtracking</td><td><code>path: Vec&lt;T&gt;</code></td><td class="tc-n">O(2<sup>n</sup>) / O(n!)</td></tr>
+<tr><td>Optimal substructure + overlapping states</td><td>Dynamic Programming</td><td>1D/2D <code>Vec</code> / <code>Option</code></td><td class="tc-n">O(states &times; trans)</td></tr>
+</tbody>
+</table>
+<div class="note" style="margin-top:10px">
+<b>Four quick correctness checks before coding:</b> (1) <b>BFS</b> gives shortest paths only when all edges have equal weight (use 0-1 BFS with <code>VecDeque</code> for {0, 1} weights, Dijkstra for w &ge; 0). (2) <b>Two pointers</b> require monotonicity (advancing one pointer moves the objective in one predictable direction). (3) <b>Greedy</b> requires an exchange argument (swapping an optimal choice to match greedy never worsens the result; otherwise use DP). (4) <b>DP state</b> is valid iff the state alone suffices to solve the remaining subproblem without history.
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Input Size n &rarr; Target Time Complexity</span>
+</div>
+<div class="card-body">
+<table class="ctable ctable-cmp">
+<thead><tr><th>Max Input n</th><th>Target Complexity</th><th>Typical Algorithms</th></tr></thead>
+<tbody>
+<tr><td><code>n</code> &le; 10&ndash;12</td><td class="tc-n">O(n!) / O(n&middot;2<sup>n</sup>)</td><td>Permutations, backtracking with pruning</td></tr>
+<tr><td><code>n</code> &le; 20&ndash;22</td><td class="tc-n">O(2<sup>n</sup>) / O(n&middot;2<sup>n</sup>)</td><td>Subsets, bitmask DP (<code>1 &lt;&lt; n</code>), meet-in-the-middle (n &le; 40)</td></tr>
+<tr><td><code>n</code> &le; 500</td><td class="tc-n">O(n&sup3;)</td><td>Floyd-Warshall, interval DP, matrix multiplication</td></tr>
+<tr><td><code>n</code> &le; 5,000</td><td class="tc-n">O(n&sup2;)</td><td>2D DP (LCS, Edit Distance), all-pairs checks, Bellman-Ford</td></tr>
+<tr><td><code>n</code> &le; 10<sup>5</sup>&ndash;2&times;10<sup>5</sup></td><td class="tc-nlogn">O(n log n)</td><td>Sorting, binary search, heaps, Segment Tree, BIT, Dijkstra, Kruskal</td></tr>
+<tr><td><code>n</code> &le; 10<sup>7</sup></td><td class="tc-n">O(n)</td><td>Two pointers, sliding window, prefix sums, monotonic stack/deque, linear sieve</td></tr>
+<tr><td><code>n</code> &ge; 10<sup>9</sup></td><td class="tc-logn">O(log n) / O(1)</td><td>Binary search on answer, binary exponentiation, closed-form math, matrix exp</td></tr>
+</tbody>
+</table>
+<div class="note" style="margin-top:10px">
+<b>Budget rule of thumb:</b> compiled Rust in release mode executes roughly <b>10<sup>8</sup>&ndash;3&times;10<sup>8</sup></b> simple operations per second. If your complexity exceeds ~10<sup>8</sup> operations for the worst-case <code>n</code>, look for a tighter algorithm before implementing.
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Rust-Specific DSA Container Selection Guide</span>
+</div>
+<div class="card-body">
+<table class="ctable ctable-cmp">
+<thead><tr><th>Need</th><th>Best Choice</th><th>Avoid &amp; Why</th></tr></thead>
+<tbody>
+<tr><td>Dynamic array / LIFO stack</td><td><code>Vec&lt;T&gt;</code></td><td><code>LinkedList</code> (cache misses, per-node alloc)</td></tr>
+<tr><td>FIFO queue / sliding deque</td><td><code>VecDeque&lt;T&gt;</code></td><td><code>Vec::remove(0)</code> (O(n) shift on every pop)</td></tr>
+<tr><td>Fast key lookup / frequency</td><td><code>HashMap&lt;K, V&gt;</code> / <code>[i32; 26]</code></td><td><code>BTreeMap</code> when order isn&rsquo;t needed (extra log n)</td></tr>
+<tr><td>Sorted keys / range / pred / succ</td><td><code>BTreeMap</code> / <code>BTreeSet</code></td><td>Repeatedly sorting a <code>Vec</code> on each insert</td></tr>
+<tr><td>Repeated max / min extraction</td><td><code>BinaryHeap&lt;T&gt;</code> / <code>Reverse&lt;T&gt;</code></td><td><code>BTreeSet</code> if duplicates exist and only top is needed</td></tr>
+<tr><td>Graphs, Tries, custom trees</td><td>Arena <code>Vec&lt;Node&gt;</code> + <code>usize</code> IDs</td><td><code>Rc&lt;RefCell&lt;Node&gt;&gt;</code> (cycle leaks, runtime borrow panics)</td></tr>
+<tr><td>LeetCode tree / list API</td><td><code>Option&lt;Rc&lt;RefCell&lt;TreeNode&gt;&gt;&gt;</code> / <code>Option&lt;Box&lt;ListNode&gt;&gt;</code></td><td>Holding <code>borrow_mut()</code> across recursive calls</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<!-- ==================== OWNERSHIP, BORROWING & LIFETIMES ==================== -->
+<div class="section-title" id="sec-ownership"><span class="icon">&#128274;</span> Ownership, Borrowing &amp; Lifetimes</div>
+<p class="section-intro">Rust guarantees memory safety without a garbage collector through compile-time ownership, borrowing, and lifetime rules. Every value has a single owner, borrows enforce aliasing XOR mutability, and resources are freed deterministically when their owner leaves scope.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b>Three Ownership Rules:</b> (1) Each value in Rust has a single owner; (2) there can only be one owner at a time; (3) when the owner goes out of scope, the value is dropped (<code>Drop::drop</code> runs deterministically).
+<br><br><b>Move vs <code>Copy</code>:</b> Assigning or passing a heap-owning type (<code>String</code>, <code>Vec&lt;T&gt;</code>, <code>Box&lt;T&gt;</code>) <b>moves</b> ownership and invalidates the source binding. Stack-only types implementing <code>Copy</code> (integers, <code>bool</code>, <code>char</code>, <code>f64</code>, <code>&amp;T</code>, tuples/arrays of <code>Copy</code> types) are bitwise-copied instead.
+<br><br><b>Aliasing XOR Mutability:</b> At any point in a borrow&rsquo;s lifetime, you may have <b>any number of immutable references (<code>&amp;T</code>)</b> OR <b>exactly one mutable reference (<code>&amp;mut T</code>)</b>, never both. References are always valid and non-null.
+<br><br><b>Non-Lexical Lifetimes (NLL):</b> A borrow ends at its <b>last point of use</b>, not at the closing brace <code>}</code> of its enclosing block. This allows taking a <code>&amp;mut</code> borrow right after the last read of a <code>&amp;</code> borrow in the same scope.
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Move vs Copy vs Clone</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Copy: bitwise copy for cheap stack types
+let a: i32 = 42;
+let b = a;                       // a is copied; both a and b remain valid
+assert_eq!(a + b, 84);
+
+// Move: ownership transfers for heap-owning types (shallow pointer copy + invalidate source)
+let s1 = String::from("rust");
+let s2 = s1;                     // s1 moved into s2; using s1 now is a compile error
+// println!("{s1}");             // ERROR: borrow of moved value: `s1`
+
+// Clone: explicit deep copy when you genuinely need two independent owners
+let s3 = s2.clone();             // allocates new heap buffer
+println!("{s2} == {s3}");
+
+// Passing to functions follows the exact same Move / Copy rules
+fn consume(s: String) { println!("{s}"); } // s dropped at end of function
+fn borrow(s: &amp;str) { println!("{s}"); }    // borrows without taking ownership
+
+borrow(&amp;s3);                     // s3 stays valid
+consume(s3);                     // s3 moved and dropped
+
+// Custom Copy types: every field must be Copy, and Clone is required as a supertrait
+#[derive(Copy, Clone, Debug, PartialEq)]
+struct Point { x: i32, y: i32 }
+
+let p1 = Point { x: 1, y: 2 };
+let p2 = p1;                     // copied, not moved
+assert_eq!(p1, p2);</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">Reborrowing &amp; Disjoint Borrows</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// NLL: immutable borrow ends at its last use
+let mut v = vec![1, 2, 3];
+let first = &amp;v[0];
+println!("{first}");             // last use of `first`
+v.push(4);                       // OK: &amp;mut borrow starts after last use
+
+// Disjoint struct field borrows: borrow checker tracks fields independently
+struct Pair { left: Vec&lt;i32&gt;, right: Vec&lt;i32&gt; }
+let mut pair = Pair { left: vec![1], right: vec![2] };
+let l = &amp;mut pair.left;
+let r = &amp;mut pair.right;         // OK: disjoint fields
+l.push(10);
+r.push(20);
+
+// Disjoint slice borrows: compiler cannot prove index disjointness, use split_at_mut
+let mut arr = [1, 2, 3, 4, 5];
+let (lo, hi) = arr.split_at_mut(2);
+lo[0] += 10;                     // &amp;mut [1, 2]
+hi[0] += 100;                    // &amp;mut [3, 4, 5]
+
+// Implicit reborrowing: passing &amp;mut T to a function taking &amp;mut T
+// reborrows temporarily instead of moving the mutable reference
+fn inc(x: &amp;mut i32) { *x += 1; }
+let mut n = 0;
+let r = &amp;mut n;
+inc(r);                          // reborrowed as &amp;mut *r
+inc(r);                          // r is still usable!
+assert_eq!(*r, 2);</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">Lifetimes, Elision Rules &amp; &apos;static</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Explicit lifetime: output reference lives no longer than the shorter input
+fn longest&lt;&apos;a&gt;(x: &amp;&apos;a str, y: &amp;&apos;a str) -&gt; &amp;&apos;a str {
+    if x.len() &gt;= y.len() { x } else { y }
+}
+
+// Struct holding a reference must declare a lifetime parameter
+struct Excerpt&lt;&apos;a&gt; {
+    text: &amp;&apos;a str,
+}
+
+impl&lt;&apos;a&gt; Excerpt&lt;&apos;a&gt; {
+    // Elision Rule 3: output lifetime ties to &amp;self automatically
+    fn first_word(&amp;self) -&gt; &amp;str {
+        self.text.split_whitespace().next().unwrap_or("")
+    }
+}
+
+// &apos;static as a reference vs &apos;static as a trait bound
+let literal: &amp;&apos;static str = "baked into binary";
+fn needs_static&lt;T: &apos;static&gt;(_val: T) {}
+needs_static(String::from("owned")); // OK! String owns its data (no borrowed refs)
+needs_static(literal);               // OK! &amp;&apos;static str has no short-lived refs</code></pre>
+<div class="note" style="margin-top:8px">
+<b>Three Lifetime Elision Rules:</b> (1) Each elided input reference gets its own distinct lifetime. (2) If there is exactly one input lifetime, it is assigned to all output lifetimes. (3) In methods with <code>&amp;self</code> or <code>&amp;mut self</code>, the lifetime of <code>self</code> is assigned to all output lifetimes.
+<br><br><b><code>T: &apos;static</code> Misconception:</b> As a trait bound, <code>T: &apos;static</code> means <b>&ldquo;<code>T</code> contains no non-static references&rdquo;</b> (so owned types like <code>String</code> and <code>Vec&lt;i32&gt;</code> satisfy <code>&apos;static</code>). It does <b>not</b> mean the value lives forever on the stack.
+</div>
+</div>
+</div>
+
+<!-- ==================== ENUMS, PATTERN MATCHING & OPTION/RESULT ==================== -->
+<div class="section-title" id="sec-enums"><span class="icon">&#127919;</span> Enums, Pattern Matching &amp; Option/Result</div>
+<p class="section-intro">Rust <code>enum</code>s are algebraic sum types (tagged unions) that carry typed payloads per variant. Combined with exhaustive <code>match</code> and <code>Option&lt;T&gt;</code> / <code>Result&lt;T, E&gt;</code>, they eliminate null-pointer bugs and unhandled states at compile time.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b>Tagged Unions with Payloads:</b> Each enum variant can be unit-like, tuple-like, or struct-like. Memory size is the discriminant plus the largest variant (subject to alignment).
+<br><br><b>Niche Optimization:</b> When a type has forbidden bit patterns (e.g., <code>&amp;T</code>, <code>Box&lt;T&gt;</code>, <code>NonZeroUsize</code> cannot be zero), Rust packs the <code>Option</code> tag into that invalid bit pattern: <code>std::mem::size_of::&lt;Option&lt;&amp;T&gt;&gt;() == std::mem::size_of::&lt;&amp;T&gt;()</code> (zero space overhead!).
+<br><br><b>Exhaustive <code>match</code>:</b> Every possible variant must be handled. Adding a new variant to an enum turns every forgotten call site into a compile error instead of a runtime bug.
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Enums &amp; Pattern Matching Idioms</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">enum Event {
+    Quit,                                // unit variant
+    KeyPress(char),                      // tuple variant
+    Click { x: i32, y: i32 },            // struct variant
+}
+
+fn handle(ev: Event) {
+    match ev {
+        Event::Quit =&gt; println!("bye"),
+        Event::KeyPress(&apos;q&apos; | &apos;Q&apos;) =&gt; println!("quit key"),
+        Event::KeyPress(c) if c.is_ascii_digit() =&gt; println!("digit {c}"),
+        Event::KeyPress(c) =&gt; println!("key {c}"),
+        // @ binds the value while also testing a pattern
+        Event::Click { x: px @ 0..=100, y } =&gt; println!("left zone ({px}, {y})"),
+        Event::Click { x, y } =&gt; println!("click ({x}, {y})"),
+    }
+}
+
+// Slice destructuring
+fn describe_slice(s: &amp;[i32]) -&gt; &amp;&apos;static str {
+    match s {
+        [] =&gt; "empty",
+        [only] =&gt; { let _ = only; "single" }
+        [first, .., last] if first == last =&gt; "matching ends",
+        [_, ..] =&gt; "non-empty",
+    }
+}
+
+// if let: match one variant cleanly
+let maybe_num = Some(42);
+if let Some(n) = maybe_num {
+    println!("got {n}");
+}
+
+// let ... else (Rust 1.65+): bind in outer scope or diverge (return / break / continue)
+fn parse_port(s: &amp;str) -&gt; Option&lt;u16&gt; {
+    let Ok(port) = s.parse::&lt;u16&gt;() else {
+        return None;
+    };
+    Some(port)
+}
+
+// while let: loop while pattern matches
+let mut stack = vec![1, 2, 3];
+while let Some(top) = stack.pop() {
+    println!("{top}");
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Option&lt;T&gt; &amp; Result&lt;T, E&gt; Combinators</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// map (transform inner T) vs and_then (flatMap when closure returns Option/Result)
+let doubled: Option&lt;i32&gt; = Some(21).map(|x| x * 2);                  // Some(42)
+let parsed: Option&lt;i32&gt; = Some("42").and_then(|s| s.parse().ok());   // Some(42)
+
+// unwrap_or (eager value) vs unwrap_or_else (lazy closure)
+let port = std::env::var("PORT").ok().and_then(|s| s.parse().ok()).unwrap_or(8080);
+let fallback = None::&lt;String&gt;.unwrap_or_else(|| String::from("computed lazily"));
+
+// or_else: lazy fallback that returns Option / Result
+let found = None::&lt;i32&gt;.or_else(|| Some(99));
+
+// as_ref / as_deref: borrow inside Option without moving the owned value
+let name = Some(String::from("alice"));
+let len: Option&lt;usize&gt; = name.as_ref().map(String::len);             // name still owned!
+let as_str: Option&lt;&amp;str&gt; = name.as_deref();                           // Option&lt;&amp;str&gt;
+
+// take: move value out of &amp;mut Option&lt;T&gt;, leaving None in place
+let mut slot = Some(vec![1, 2, 3]);
+let owned_vec = slot.take();                                         // slot is now None
+
+// ok_or_else: convert Option&lt;T&gt; -&gt; Result&lt;T, E&gt; lazily
+let res: Result&lt;usize, String&gt; = len.ok_or_else(|| String::from("missing name"));
+
+// transpose: flip Option&lt;Result&lt;T, E&gt;&gt; &lt;-&gt; Result&lt;Option&lt;T&gt;, E&gt;
+let opt_res: Option&lt;Result&lt;i32, _&gt;&gt; = Some("10").map(str::parse::&lt;i32&gt;);
+let res_opt: Result&lt;Option&lt;i32&gt;, _&gt; = opt_res.transpose();           // Ok(Some(10))</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Option &amp; Result Method Quick Reference</span>
+</div>
+<div class="card-body">
+<table class="ctable ctable-cmp">
+<thead><tr><th>Method</th><th>Transformation</th><th>When to Use</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="3">Transforming Inner Values</td></tr>
+<tr><td><code>map(f)</code></td><td><code>Option&lt;T&gt;</code> &rarr; <code>Option&lt;U&gt;</code></td><td>Apply infallible function to inner value</td></tr>
+<tr><td><code>and_then(f)</code></td><td><code>Option&lt;T&gt;</code> &rarr; <code>Option&lt;U&gt;</code></td><td>Chain another fallible step (avoids <code>Option&lt;Option&lt;U&gt;&gt;</code>)</td></tr>
+<tr><td><code>map_err(f)</code></td><td><code>Result&lt;T, E&gt;</code> &rarr; <code>Result&lt;T, F&gt;</code></td><td>Convert or enrich error type</td></tr>
+<tr><td><code>filter(p)</code></td><td><code>Option&lt;T&gt;</code> &rarr; <code>Option&lt;T&gt;</code></td><td>Turn <code>Some(x)</code> into <code>None</code> if predicate <code>p(&amp;x)</code> is false</td></tr>
+<tr class="grp"><td colspan="3">Borrowing, Taking &amp; Converting</td></tr>
+<tr><td><code>as_ref()</code> / <code>as_mut()</code></td><td><code>&amp;Option&lt;T&gt;</code> &rarr; <code>Option&lt;&amp;T&gt;</code></td><td>Inspect or map inner value without moving it</td></tr>
+<tr><td><code>as_deref()</code></td><td><code>&amp;Option&lt;String&gt;</code> &rarr; <code>Option&lt;&amp;str&gt;</code></td><td>Coerce inner <code>String</code>/<code>Vec</code> to <code>&amp;str</code>/<code>&amp;[T]</code></td></tr>
+<tr><td><code>copied()</code> / <code>cloned()</code></td><td><code>Option&lt;&amp;T&gt;</code> &rarr; <code>Option&lt;T&gt;</code></td><td>Convert borrowed inner value to owned</td></tr>
+<tr><td><code>take()</code> / <code>replace(v)</code></td><td><code>&amp;mut Option&lt;T&gt;</code> &rarr; <code>Option&lt;T&gt;</code></td><td>Extract owned value out of a mutable field</td></tr>
+<tr><td><code>ok()</code> / <code>ok_or_else(f)</code></td><td><code>Result</code> &harr; <code>Option</code></td><td>Bridge between <code>Option</code> and <code>Result</code></td></tr>
+<tr><td><code>transpose()</code></td><td><code>Option&lt;Result&gt;</code> &harr; <code>Result&lt;Option&gt;</code></td><td>Use <code>?</code> on optional fallible parsing</td></tr>
+<tr class="grp"><td colspan="3">Fallbacks &amp; Unwrapping</td></tr>
+<tr><td><code>unwrap_or(default)</code></td><td><code>Option&lt;T&gt;</code> &rarr; <code>T</code></td><td>Cheap literal/constant fallback (eagerly evaluated)</td></tr>
+<tr><td><code>unwrap_or_else(f)</code></td><td><code>Option&lt;T&gt;</code> &rarr; <code>T</code></td><td>Lazy fallback when computing default allocates or does work</td></tr>
+<tr><td><code>unwrap_or_default()</code></td><td><code>Option&lt;T&gt;</code> &rarr; <code>T</code></td><td>Fallback to <code>T::default()</code> lazily</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<!-- ==================== TRAITS, GENERICS & TRAIT OBJECTS ==================== -->
+<div class="section-title" id="sec-traits"><span class="icon">&#127991;&#65039;</span> Traits, Generics &amp; Trait Objects</div>
+<p class="section-intro">Traits define shared behavior across types (like interfaces or typeclasses). Rust lets you choose explicitly between zero-cost <b>static dispatch</b> (monomorphization) and flexible <b>dynamic dispatch</b> (<code>dyn Trait</code> vtables).</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b>Static Dispatch (<code>&lt;T: Trait&gt;</code> / <code>impl Trait</code>):</b> The compiler generates specialized machine code per concrete type (monomorphization). Zero runtime overhead and fully inlineable, at the cost of larger binary size and compile time.
+<br><br><b>Dynamic Dispatch (<code>&amp;dyn Trait</code> / <code>Box&lt;dyn Trait&gt;</code>):</b> Uses a fat pointer (data pointer + vtable pointer). Enables heterogeneous collections like <code>Vec&lt;Box&lt;dyn Draw&gt;&gt;</code> with a small indirect-call cost.
+<br><br><b>Orphan Rule &amp; Newtype Pattern:</b> You can implement a trait for a type only if <b>either the trait OR the type is local</b> to your crate. To implement a foreign trait on a foreign type (e.g., <code>Display</code> for <code>Vec&lt;i32&gt;</code>), wrap it in a zero-cost tuple struct: <code>struct Wrapper(Vec&lt;i32&gt;);</code>.
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Trait Bounds, where Clauses, Associated Types &amp; Blanket Impls</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::fmt::{self, Debug, Display};
+
+// Associated type: one logical output type per implementing type (e.g., Iterator::Item)
+trait Graph {
+    type Node;
+    fn neighbors(&amp;self, n: &amp;Self::Node) -&gt; Vec&lt;Self::Node&gt;;
+}
+
+// Generic parameter: allows implementing the same trait multiple times for different T
+trait Convert&lt;T&gt; {
+    fn convert(&amp;self) -&gt; T;
+}
+
+// impl Trait syntax (argument position = generic; return position = opaque single concrete type)
+fn log_item(item: &amp;(impl Display + Debug)) {
+    println!("display={item}, debug={item:?}");
+}
+
+// where clause keeps complex bounds readable
+fn summarize&lt;K, V&gt;(key: K, val: V) -&gt; String
+where
+    K: Display + Ord,
+    V: Debug + Default,
+{
+    format!("{key}: {val:?}")
+}
+
+// Blanket implementation: implement a trait for every T matching a bound
+trait Printable {
+    fn print_line(&amp;self);
+}
+impl&lt;T: Display&gt; Printable for T {
+    fn print_line(&amp;self) { println!("{self}"); }
+}
+
+// Newtype pattern: satisfies orphan rule to implement foreign Display on foreign Vec&lt;i32&gt;
+struct IntList(Vec&lt;i32&gt;);
+impl Display for IntList {
+    fn fmt(&amp;self, f: &amp;mut fmt::Formatter&lt;&apos;_&gt;) -&gt; fmt::Result {
+        write!(f, "{:?}", self.0)
+    }
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Essential Standard Library Traits</span>
+</div>
+<div class="card-body">
+<table class="ctable ctable-cmp">
+<thead><tr><th>Trait</th><th>Derive?</th><th>Purpose &amp; Notes</th></tr></thead>
+<tbody>
+<tr><td><code>Debug</code></td><td>Yes</td><td>Developer formatting via <code>{:?}</code> and <code>{:#?}</code>; derive on almost every type</td></tr>
+<tr><td><code>Display</code></td><td>No</td><td>User-facing formatting via <code>{}</code>; automatically gives <code>ToString</code> via blanket impl</td></tr>
+<tr><td><code>Clone</code></td><td>Yes</td><td>Explicit duplication (<code>.clone()</code>); may allocate</td></tr>
+<tr><td><code>Copy</code></td><td>Yes</td><td>Implicit bitwise copy on assignment; requires <code>Clone</code> and no <code>Drop</code></td></tr>
+<tr><td><code>PartialEq</code> / <code>Eq</code></td><td>Yes</td><td><code>==</code> / <code>!=</code>; <code>Eq</code> promises reflexivity (<code>f64</code> is <code>PartialEq</code> only due to <code>NaN != NaN</code>)</td></tr>
+<tr><td><code>PartialOrd</code> / <code>Ord</code></td><td>Yes</td><td>Ordering (<code>&lt;</code>, <code>cmp</code>); <code>Ord</code> required for <code>BTreeMap</code> keys, <code>BinaryHeap</code>, and <code>slice::sort()</code></td></tr>
+<tr><td><code>Hash</code></td><td>Yes</td><td>Hashing for <code>HashMap</code>/<code>HashSet</code> keys; invariant: <code>a == b =&gt; hash(a) == hash(b)</code></td></tr>
+<tr><td><code>Default</code></td><td>Yes</td><td>Default value via <code>T::default()</code>; enables <code>..Default::default()</code> struct update syntax</td></tr>
+<tr><td><code>From&lt;T&gt;</code> / <code>Into&lt;U&gt;</code></td><td>No</td><td>Infallible value conversion; always implement <code>From</code> (gives <code>Into</code> for free) and powers <code>?</code></td></tr>
+<tr><td><code>AsRef&lt;T&gt;</code> / <code>Borrow&lt;T&gt;</code></td><td>No</td><td>Cheap ref conversion; <code>Borrow</code> also preserves <code>Eq</code>/<code>Ord</code>/<code>Hash</code> (used by <code>HashMap::get</code>)</td></tr>
+<tr><td><code>Drop</code></td><td>No</td><td>Deterministic RAII destructor; call <code>std::mem::drop(x)</code> to release early, never <code>x.drop()</code></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Dyn-Compatibility (Object Safety) Rules</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Dyn-compatible: can be used as &amp;dyn Greeter or Box&lt;dyn Greeter&gt;
+trait Greeter {
+    fn greet(&amp;self) -&gt; String;
+    // Non-dispatchable helper can coexist if gated with `where Self: Sized`
+    fn greet_twice(&amp;self) -&gt; String where Self: Sized {
+        format!("{} {}", self.greet(), self.greet())
+    }
+}
+
+// NOT dyn-compatible:
+// 1. Generic methods: `fn parse&lt;T&gt;(&amp;self, x: T)` (infinite vtable entries)
+// 2. Returns `Self` by value (e.g., `Clone::clone(&amp;self) -&gt; Self`) without `where Self: Sized`
+// 3. Supertrait requires `Self: Sized`
+// 4. Associated constants (`const ID: u32`) or methods without a receiver (`fn new() -&gt; Self`)
+fn run_all(greeters: &amp;[Box&lt;dyn Greeter&gt;]) {
+    for g in greeters {
+        println!("{}", g.greet());
+    }
+}</code></pre>
+<div class="note" style="margin-top:8px">
+<b>Rule of Thumb:</b> A trait is dyn-compatible if every method callable through a vtable has a dispatchable receiver (<code>&amp;self</code>, <code>&amp;mut self</code>, <code>Box&lt;Self&gt;</code>, <code>Rc&lt;Self&gt;</code>, <code>Arc&lt;Self&gt;</code>), has no type parameters, and does not mention <code>Self</code> by value in arguments or return types. Adding <code>where Self: Sized</code> exempts an individual method from the vtable.
+</div>
+</div>
+</div>
+
+<!-- ==================== ITERATORS & CLOSURES ==================== -->
+<div class="section-title" id="sec-iterators"><span class="icon">&#128260;</span> Iterators &amp; Closures</div>
+<p class="section-intro">Rust iterators are lazy, composable pipelines that compile down to bounds-check-free machine loops. Closures automatically infer the least restrictive capture trait (<code>Fn</code>, <code>FnMut</code>, or <code>FnOnce</code>).</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b>Lazy &amp; Zero-Cost:</b> Iterator adapters (<code>map</code>, <code>filter</code>, <code>zip</code>, etc.) do zero work until driven by a consumer (<code>collect</code>, <code>sum</code>, <code>fold</code>, <code>for_each</code>, <code>for</code> loop). LLVM fuses chained adapters into a single loop with no intermediate heap allocations.
+<br><br><b>Three Iteration Modes:</b>
+<code>v.iter()</code> (or <code>for x in &amp;v</code>) borrows immutably and yields <code>&amp;T</code>;
+<code>v.iter_mut()</code> (or <code>for x in &amp;mut v</code>) borrows mutably and yields <code>&amp;mut T</code>;
+<code>v.into_iter()</code> (or <code>for x in v</code>) consumes the collection and yields owned <code>T</code>.
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Core Iterator Adapters</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">let nums = [1, 2, 3, 4, 5, 6];
+
+// map + filter + take + skip
+let evens_sq: Vec&lt;i32&gt; = nums.iter()
+    .copied()                            // &amp;i32 -&gt; i32
+    .filter(|&amp;x| x % 2 == 0)
+    .map(|x| x * x)
+    .skip(1)
+    .take(2)
+    .collect();                          // [16, 36]
+
+// filter_map: combine filter + map via Option
+let words = ["10", "nope", "25"];
+let parsed: Vec&lt;i32&gt; = words.iter().filter_map(|s| s.parse().ok()).collect(); // [10, 25]
+
+// flat_map: map each item to an iterator and flatten
+let chars: Vec&lt;char&gt; = ["hi", "ok"].iter().flat_map(|s| s.chars()).collect();
+
+// enumerate, zip, chain
+for (idx, val) in nums.iter().enumerate() { let _ = (idx, val); }
+let pairs: Vec&lt;_&gt; = [1, 2].iter().zip(["a", "b"]).collect();         // [(&amp;1, "a"), (&amp;2, "b")]
+let merged: Vec&lt;i32&gt; = [1, 2].into_iter().chain([3, 4]).collect();   // [1, 2, 3, 4]
+
+// scan: stateful prefix sums (yields running state as an iterator)
+let prefix: Vec&lt;i32&gt; = nums.iter().scan(0, |acc, &amp;x| {
+    *acc += x;
+    Some(*acc)
+}).collect();                            // [1, 3, 6, 10, 15, 21]
+
+// peekable: inspect next element without consuming it
+let mut it = [10, 20, 30].into_iter().peekable();
+if it.peek() == Some(&amp;10) {
+    let first = it.next();               // Some(10)
+    let _ = first;
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Consumers, Folding &amp; Fallible Collect</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">let nums = [3, 1, 4, 1, 5, 9];
+
+// fold &amp; try_fold (short-circuits on Err / None)
+let sum = nums.iter().fold(0i64, |acc, &amp;x| acc + x as i64);
+let checked: Option&lt;i32&gt; = nums.iter().try_fold(0i32, |acc, &amp;x| acc.checked_add(x));
+
+// partition: split into two collections in one pass
+let (evens, odds): (Vec&lt;i32&gt;, Vec&lt;i32&gt;) = nums.into_iter().partition(|&amp;x| x % 2 == 0);
+
+// Queries &amp; extrema
+let has_big = nums.iter().any(|&amp;x| x &gt; 8);        // true
+let all_pos = nums.iter().all(|&amp;x| x &gt; 0);        // true
+let pos = nums.iter().position(|&amp;x| x == 4);      // Some(2)
+let min_by = ["pear", "fig", "apple"].into_iter().min_by_key(|s| s.len()); // Some("fig")
+
+// Fallible collect: stops at the first Err and returns Result&lt;Vec&lt;T&gt;, E&gt;
+let inputs = ["10", "20", "30"];
+let ok_vec: Result&lt;Vec&lt;i32&gt;, _&gt; = inputs.iter().map(|s| s.parse::&lt;i32&gt;()).collect();
+assert_eq!(ok_vec.unwrap(), vec![10, 20, 30]);
+
+// Works with Option too: Iterator&lt;Item = Option&lt;T&gt;&gt; -&gt; Option&lt;Vec&lt;T&gt;&gt;
+let maybe_all: Option&lt;Vec&lt;i32&gt;&gt; = [Some(1), Some(2)].into_iter().collect();
+assert_eq!(maybe_all, Some(vec![1, 2]));</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Closures: Fn, FnMut, FnOnce &amp; move</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Hierarchy: Fn : FnMut : FnOnce
+// - Fn:     captures by shared ref (&amp;T); callable concurrently &amp; repeatedly
+// - FnMut:  captures by mutable ref (&amp;mut T); callable sequentially &amp; repeatedly
+// - FnOnce: consumes captured values (T); callable at most once
+
+let factor = 3;
+let scale = |x: i32| x * factor;         // implements Fn (borrows &amp;factor)
+
+let mut calls = 0;
+let mut count = || { calls += 1; calls }; // implements FnMut (borrows &amp;mut calls)
+assert_eq!(count(), 1);
+
+let owned = String::from("payload");
+let consume = || drop(owned);            // implements FnOnce only (moves `owned`)
+consume();
+
+// Returning a closure requires `move` so it does not dangle after the function returns
+fn make_adder(k: i32) -&gt; impl Fn(i32) -&gt; i32 {
+    move |x| x + k                       // k is moved (copied) into the closure
+}
+
+// Threads require `move` + &apos;static so spawned thread owns its captured data
+let msg = String::from("hello from thread");
+let handle = std::thread::spawn(move || {
+    println!("{msg}");
+});
+handle.join().unwrap();</code></pre>
+<div class="note" style="margin-top:8px">
+<b>Important Distinction:</b> <code>move</code> controls <b>how variables are captured</b> (by value instead of reference), NOT which <code>Fn*</code> trait the closure implements. A <code>move</code> closure that only reads its captured values still implements <code>Fn</code>!
+</div>
+</div>
+</div>
+
+<!-- ==================== SMART POINTERS & INTERIOR MUTABILITY ==================== -->
+<div class="section-title" id="sec-smart"><span class="icon">&#128737;</span> Smart Pointers &amp; Interior Mutability</div>
+<p class="section-intro">Smart pointers wrap raw pointers with ownership semantics, automatic cleanup (<code>Drop</code>), and transparent dereferencing (<code>Deref</code>). Interior mutability types safely permit mutation behind an immutable reference <code>&amp;T</code> by shifting borrow checking to runtime or atomic operations.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Smart Pointer &amp; Interior Mutability Comparison</span>
+</div>
+<div class="card-body">
+<table class="ctable ctable-cmp">
+<thead><tr><th>Type</th><th>Thread-Safe?</th><th>Overhead</th><th>Mutability</th><th>Primary Use Case</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="5">Ownership Pointers</td></tr>
+<tr><td><code>Box&lt;T&gt;</code></td><td>Yes (if <code>T: Send/Sync</code>)</td><td class="tc-1">Heap alloc only</td><td>Compile-time</td><td>Recursive types, large values on heap, <code>Box&lt;dyn Trait&gt;</code></td></tr>
+<tr><td><code>Rc&lt;T&gt;</code></td><td>No (single thread)</td><td class="tc-1">Non-atomic refcount</td><td>Shared immutable</td><td>DAGs, shared read-only trees on one thread</td></tr>
+<tr><td><code>Arc&lt;T&gt;</code></td><td>Yes</td><td class="tc-1">Atomic refcount</td><td>Shared immutable</td><td>Shared ownership across threads</td></tr>
+<tr><td><code>Weak&lt;T&gt;</code></td><td>Matches <code>Rc</code>/<code>Arc</code></td><td class="tc-1">Weak refcount</td><td>Non-owning</td><td>Back-pointers &amp; caches; breaks reference cycles</td></tr>
+<tr class="grp"><td colspan="5">Interior Mutability &amp; Copy-on-Write</td></tr>
+<tr><td><code>Cell&lt;T&gt;</code></td><td>No</td><td class="tc-1">Zero (no borrow flag)</td><td>Value get/set</td><td>Interior mutability for <code>Copy</code> types (counters, flags)</td></tr>
+<tr><td><code>RefCell&lt;T&gt;</code></td><td>No</td><td class="tc-1">Runtime borrow flag</td><td>Runtime-checked</td><td>Single-threaded shared mutation (<code>Rc&lt;RefCell&lt;T&gt;&gt;</code>)</td></tr>
+<tr><td><code>Mutex&lt;T&gt;</code> / <code>RwLock&lt;T&gt;</code></td><td>Yes</td><td>OS lock</td><td>Blocking lock</td><td>Cross-thread shared mutable state (<code>Arc&lt;Mutex&lt;T&gt;&gt;</code>)</td></tr>
+<tr><td><code>Cow&lt;&apos;a, T&gt;</code></td><td>Yes (if <code>T</code> is)</td><td class="tc-1">Enum tag only</td><td>Clone on write</td><td>Borrow in common case; allocate only when mutating</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Box&lt;T&gt; &amp; Deref Coercion</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Recursive type: Box gives known pointer size so compiler can compute layout
+enum List {
+    Cons(i32, Box&lt;List&gt;),
+    Nil,
+}
+let list = List::Cons(1, Box::new(List::Cons(2, Box::new(List::Nil))));
+
+// Heap-allocated trait object for heterogeneous items
+let shapes: Vec&lt;Box&lt;dyn std::fmt::Display&gt;&gt; = vec![Box::new(42), Box::new("circle")];
+for s in &amp;shapes { println!("{s}"); }
+
+// Deref coercion automatically converts:
+// &amp;Box&lt;T&gt; -&gt; &amp;T,  &amp;String -&gt; &amp;str,  &amp;Vec&lt;T&gt; -&gt; &amp;[T]
+fn print_str(s: &amp;str) { println!("{s}"); }
+fn sum_slice(xs: &amp;[i32]) -&gt; i32 { xs.iter().sum() }
+
+let boxed_str = Box::new(String::from("coerced"));
+print_str(&amp;boxed_str);           // &amp;Box&lt;String&gt; -&gt; &amp;String -&gt; &amp;str
+
+let v = vec![1, 2, 3];
+assert_eq!(sum_slice(&amp;v), 6);    // &amp;Vec&lt;i32&gt; -&gt; &amp;[i32]</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">Rc&lt;RefCell&lt;T&gt;&gt; &amp; Weak&lt;T&gt;</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::cell::RefCell;
+use std::rc::{Rc, Weak};
+
+struct Node {
+    val: i32,
+    parent: RefCell&lt;Weak&lt;Node&gt;&gt;,         // Weak avoids parent &lt;-&gt; child leak!
+    children: RefCell&lt;Vec&lt;Rc&lt;Node&gt;&gt;&gt;,
+}
+
+let parent = Rc::new(Node {
+    val: 1,
+    parent: RefCell::new(Weak::new()),
+    children: RefCell::new(vec![]),
+});
+let child = Rc::new(Node {
+    val: 2,
+    parent: RefCell::new(Rc::downgrade(&amp;parent)),
+    children: RefCell::new(vec![]),
+});
+
+// Prefer Rc::clone(&amp;x) over x.clone() to signal cheap refcount bump
+parent.children.borrow_mut().push(Rc::clone(&amp;child));
+
+// Upgrade Weak -&gt; Option&lt;Rc&lt;Node&gt;&gt; before reading
+if let Some(p) = child.parent.borrow().upgrade() {
+    assert_eq!(p.val, 1);
+}</code></pre>
+<div class="warn-note" style="margin-top:8px">
+<b>Runtime Borrow Rules:</b> <code>RefCell</code> enforces aliasing XOR mutability at runtime. Calling <code>borrow_mut()</code> while any <code>Ref</code> or <code>RefMut</code> guard is still alive panics with <code>BorrowMutError</code>. Use <code>try_borrow_mut()</code> to handle contention without panicking.
+</div>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">Cell&lt;T&gt; &amp; Cow&lt;&apos;a, str&gt;</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::borrow::Cow;
+use std::cell::Cell;
+
+// Cell&lt;T&gt;: zero-cost interior mutability for Copy types (never panics!)
+struct Stats {
+    hits: Cell&lt;usize&gt;,
+}
+impl Stats {
+    fn record_hit(&amp;self) {
+        self.hits.set(self.hits.get() + 1);
+    }
+}
+let stats = Stats { hits: Cell::new(0) };
+stats.record_hit();
+assert_eq!(stats.hits.get(), 1);
+
+// Cow&lt;&apos;a, str&gt;: borrow if unchanged, allocate String only when modified
+fn normalize_spaces(s: &amp;str) -&gt; Cow&lt;&apos;_, str&gt; {
+    if s.contains("  ") {
+        Cow::Owned(s.split_whitespace().collect::&lt;Vec&lt;_&gt;&gt;().join(" "))
+    } else {
+        Cow::Borrowed(s)                 // zero heap allocations!
+    }
+}
+
+assert!(matches!(normalize_spaces("clean text"), Cow::Borrowed(_)));
+assert!(matches!(normalize_spaces("two  spaces"), Cow::Owned(_)));</code></pre>
+</div>
+</div>
+
+<!-- ==================== ERROR HANDLING ==================== -->
+<div class="section-title" id="sec-errors"><span class="icon">&#128737;&#65039;</span> Error Handling</div>
+<p class="section-intro">Rust separates <b>recoverable errors</b> (<code>Result&lt;T, E&gt;</code>) from <b>unrecoverable bugs</b> (<code>panic!</code>). There are no exceptions; errors propagate cleanly with the <code>?</code> operator and automatic <code>From</code> conversions.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b><code>Result&lt;T, E&gt;</code> for Expected Failures:</b> I/O errors, malformed user input, missing keys, and network timeouts belong in <code>Result</code> so callers are forced to handle or propagate them.
+<br><br><b><code>panic!</code> for Invariant Violations:</b> Out-of-bounds indexing, broken internal invariants, and unrecoverable programmer bugs abort the current thread (unwinding the stack by default, or aborting if <code>panic = "abort"</code>).
+<br><br><b>How <code>?</code> Works:</b> On <code>Ok(v)</code> it evaluates to <code>v</code>; on <code>Err(e)</code> it returns early with <code>Err(From::from(e))</code>. It also works on <code>Option&lt;T&gt;</code> inside functions returning <code>Option</code>, and inside <code>fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt;</code>.
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Custom Error Enum &amp; Box&lt;dyn Error + Send + Sync&gt;</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::error::Error;
+use std::fmt;
+use std::num::ParseIntError;
+
+// 1. Structured custom error enum (idiomatic for libraries &amp; domain logic)
+#[derive(Debug)]
+enum AppError {
+    Io(std::io::Error),
+    Parse(ParseIntError),
+    InvalidPort(u16),
+}
+
+impl fmt::Display for AppError {
+    fn fmt(&amp;self, f: &amp;mut fmt::Formatter&lt;&apos;_&gt;) -&gt; fmt::Result {
+        match self {
+            AppError::Io(e) =&gt; write!(f, "I/O error: {e}"),
+            AppError::Parse(e) =&gt; write!(f, "parse error: {e}"),
+            AppError::InvalidPort(p) =&gt; write!(f, "invalid port: {p}"),
+        }
+    }
+}
+
+impl Error for AppError {
+    fn source(&amp;self) -&gt; Option&lt;&amp;(dyn Error + &apos;static)&gt; {
+        match self {
+            AppError::Io(e) =&gt; Some(e),
+            AppError::Parse(e) =&gt; Some(e),
+            AppError::InvalidPort(_) =&gt; None,
+        }
+    }
+}
+
+impl From&lt;std::io::Error&gt; for AppError {
+    fn from(e: std::io::Error) -&gt; Self { AppError::Io(e) }
+}
+impl From&lt;ParseIntError&gt; for AppError {
+    fn from(e: ParseIntError) -&gt; Self { AppError::Parse(e) }
+}
+
+fn load_port(path: &amp;str) -&gt; Result&lt;u16, AppError&gt; {
+    let raw = std::fs::read_to_string(path)?;     // io::Error -&gt; AppError
+    let port: u16 = raw.trim().parse()?;          // ParseIntError -&gt; AppError
+    if port == 0 { return Err(AppError::InvalidPort(port)); }
+    Ok(port)
+}
+
+// 2. Quick prototyping / scripts: type-erased error (Send + Sync for threads)
+type AnyError = Box&lt;dyn Error + Send + Sync&gt;;
+fn quick_read(path: &amp;str) -&gt; Result&lt;i32, AnyError&gt; {
+    let text = std::fs::read_to_string(path)?;
+    Ok(text.trim().parse()?)
+}</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">unwrap / expect vs ? &amp; Result Patterns</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Propagate with ? and attach context with map_err
+fn parse_positive(s: &amp;str) -&gt; Result&lt;u32, String&gt; {
+    let n: u32 = s.parse().map_err(|e| format!("bad number &apos;{s}&apos;: {e}"))?;
+    if n == 0 { return Err("must be &gt; 0".into()); }
+    Ok(n)
+}
+
+// inspect_err (Rust 1.76+): log on Err without altering the Result
+let val = parse_positive("42")
+    .inspect_err(|e| eprintln!("warning: {e}"))
+    .unwrap_or(1);
+
+// Collect iterator of Results into Result&lt;Vec&lt;T&gt;, E&gt; (fails fast on first Err)
+let all: Result&lt;Vec&lt;u32&gt;, String&gt; = ["1", "2", "3"]
+    .into_iter()
+    .map(parse_positive)
+    .collect();
+
+// expect() with invariant message: OK in tests, prototypes, or provably infallible cases
+let localhost: std::net::Ipv4Addr = "127.0.0.1"
+    .parse()
+    .expect("hardcoded IPv4 literal is always valid");</code></pre>
+<div class="note" style="margin-top:8px">
+<b>Decision Guide:</b> Use <code>?</code> by default in functions that can fail. Use <code>unwrap_or_else</code> when a safe default exists. Prefer <code>expect("why this cannot fail")</code> over bare <code>unwrap()</code> when panicking on a broken invariant.
+</div>
+</div>
+</div>
+
+<!-- ==================== CONCURRENCY ==================== -->
+<div class="section-title" id="sec-concurrency"><span class="icon">&#9889;</span> Concurrency</div>
+<p class="section-intro">Rust&rsquo;s type system encodes thread safety directly into two marker traits: <code>Send</code> and <code>Sync</code>. Data races are rejected at compile time, while channels, mutexes, scoped threads, and atomics cover message passing and shared-memory concurrency.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b><code>Send</code>:</b> Safe to <b>transfer ownership</b> of a value to another thread. Almost all types are <code>Send</code>; notable exceptions are <code>Rc&lt;T&gt;</code> and raw pointers.
+<br><br><b><code>Sync</code>:</b> Safe to <b>share immutable references (<code>&amp;T</code>)</b> across threads concurrently (formally: <code>T: Sync</code> iff <code>&amp;T: Send</code>). Exceptions include <code>Cell&lt;T&gt;</code> and <code>RefCell&lt;T&gt;</code>.
+<br><br><b>What Rust Prevents vs Doesn&rsquo;t:</b> The compiler prevents <b>data races</b> (unsynchronized concurrent read/write to the same memory) and dangling references across threads. It does <b>not</b> prevent <b>deadlocks</b>, livelocks, or logical race conditions.
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">std::thread::spawn vs std::thread::scope</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::thread;
+
+// 1. thread::spawn: requires &apos;static closure (must own or Arc its data)
+let data = vec![1, 2, 3, 4];
+let handle = thread::spawn(move || {
+    data.iter().sum::&lt;i32&gt;()
+});
+let total = handle.join().expect("worker panicked");
+assert_eq!(total, 10);
+
+// 2. thread::scope (Rust 1.63+): borrow local stack data WITHOUT Arc!
+// All spawned threads are guaranteed to join before scope() returns.
+let nums = vec![10, 20, 30, 40];
+let mut right_sum = 0;
+
+let left_sum = thread::scope(|s| {
+    let h1 = s.spawn(|| nums[..2].iter().sum::&lt;i32&gt;());     // borrows &amp;nums
+    s.spawn(|| { right_sum = nums[2..].iter().sum(); });   // borrows &amp;mut right_sum
+    h1.join().unwrap()
+});
+// nums and right_sum are immediately usable again here
+assert_eq!(left_sum + right_sum, 100);</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Arc&lt;Mutex&lt;T&gt;&gt;, Arc&lt;RwLock&lt;T&gt;&gt; &amp; mpsc Channels</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::sync::{mpsc, Arc, Mutex, RwLock};
+use std::thread;
+
+// Shared mutable state: Arc&lt;Mutex&lt;T&gt;&gt; (data lives INSIDE the Mutex)
+let counter = Arc::new(Mutex::new(0usize));
+thread::scope(|s| {
+    for _ in 0..4 {
+        let c = Arc::clone(&amp;counter);
+        s.spawn(move || {
+            let mut guard = c.lock().unwrap();   // Err if another thread panicked while holding lock
+            *guard += 1;
+        });                                      // guard dropped here -&gt; lock released automatically
+    }
+});
+assert_eq!(*counter.lock().unwrap(), 4);
+
+// RwLock: many concurrent readers OR one exclusive writer
+let config = Arc::new(RwLock::new(vec![1, 2, 3]));
+{
+    let r = config.read().unwrap();              // shared read lock
+    assert_eq!(r.len(), 3);
+}                                                // read guard dropped before write
+config.write().unwrap().push(4);
+
+// mpsc: multi-producer, single-consumer channel (sync_channel(cap) for bounded)
+let (tx, rx) = mpsc::channel();
+for id in 0..3 {
+    let tx_i = tx.clone();
+    thread::spawn(move || { tx_i.send(id * 10).unwrap(); });
+}
+drop(tx);                                        // MUST drop original sender so rx loop terminates!
+let mut results: Vec&lt;i32&gt; = rx.into_iter().collect();
+results.sort();
+assert_eq!(results, vec![0, 10, 20]);</code></pre>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Lock-Free Atomics &amp; Memory Ordering</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+let ready = AtomicBool::new(false);
+let count = AtomicUsize::new(0);
+
+// Atomic fetch_add returns the PREVIOUS value
+let prev = count.fetch_add(1, Ordering::Relaxed);
+assert_eq!(prev, 0);
+
+// Compare-and-swap (CAS) loop for custom lock-free updates (e.g., atomic max)
+let mut cur = count.load(Ordering::Relaxed);
+while cur &lt; 10 {
+    match count.compare_exchange_weak(cur, 10, Ordering::AcqRel, Ordering::Relaxed) {
+        Ok(_) =&gt; break,
+        Err(actual) =&gt; cur = actual,
+    }
+}
+
+// Publish flag with Release; consumer observes prior writes with Acquire
+ready.store(true, Ordering::Release);
+while !ready.load(Ordering::Acquire) {
+    std::hint::spin_loop();
+}</code></pre>
+<table class="ctable ctable-cmp" style="margin-top:8px">
+<thead><tr><th>Ordering</th><th>Guarantee</th><th>Typical Use</th></tr></thead>
+<tbody>
+<tr><td><code>Relaxed</code></td><td>Atomicity only; no cross-thread ordering</td><td>Independent metrics, hit counters</td></tr>
+<tr><td><code>Release</code> / <code>Acquire</code></td><td>Writes before <code>Release</code> are visible after matching <code>Acquire</code></td><td>Producer-consumer flags, spinlocks, publishing data</td></tr>
+<tr><td><code>AcqRel</code></td><td>Both <code>Acquire</code> and <code>Release</code> on read-modify-write ops</td><td>CAS loops, reference-count decrements</td></tr>
+<tr><td><code>SeqCst</code></td><td>Single global total order across all <code>SeqCst</code> ops</td><td>Default safest choice when unsure</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
+<!-- ==================== I/O & FORMATTING ==================== -->
+<div class="section-title" id="sec-io"><span class="icon">&#128193;</span> I/O &amp; Formatting</div>
+<p class="section-intro">Rust&rsquo;s <code>println!</code> locks and flushes stdout on every newline, which can cause Time Limit Exceeded (TLE) in competitive programming. Reading stdin in bulk and writing through a locked <code>BufWriter</code> makes I/O C++-fast.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Fast Competitive Programming I/O</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::io::{self, BufWriter, Write};
+
+fn main() -&gt; io::Result&lt;()&gt; {
+    // 1. Read entire stdin into one String (fast, minimal syscalls)
+    let input = io::read_to_string(io::stdin())?;
+    let mut tokens = input.split_whitespace();
+
+    // Helper macro to parse the next whitespace-delimited token
+    macro_rules! next {
+        ($t:ty) =&gt; {
+            tokens.next().unwrap().parse::&lt;$t&gt;().unwrap()
+        };
+    }
+
+    // 2. Lock stdout ONCE and wrap in BufWriter (avoids per-line lock + flush)
+    let stdout = io::stdout();
+    let mut out = BufWriter::new(stdout.lock());
+
+    let n = next!(usize);
+    for _ in 0..n {
+        let a = next!(i64);
+        let b = next!(i64);
+        writeln!(out, "{}", a + b)?;     // buffered; flushed automatically on drop
+    }
+    out.flush()
+}</code></pre>
+<div class="note" style="margin-top:8px">
+<b>Interactive Problems:</b> Do <b>not</b> call <code>read_to_string(io::stdin())</code> for interactive problems (it blocks until EOF). Instead, read line-by-line with <code>io::stdin().read_line(&amp;mut buf)</code> and explicitly call <code>out.flush()?</code> after every query.
+</div>
+</div>
+</div>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Formatting Specifiers &amp; Quick File I/O</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::fs::{self, File};
+use std::io::{self, BufRead, BufReader};
+
+// Format specifiers (work in format!, println!, write!, panic!)
+let x = 42;
+let pi = std::f64::consts::PI;
+let v = vec![1, 2, 3];
+
+let _ = format!("{x}");                  // Display:       "42"
+let _ = format!("{v:?}");                // Debug:         "[1, 2, 3]"
+let _ = format!("{v:#?}");               // Pretty Debug:  multi-line indented
+let _ = format!("{pi:.2}");              // Precision:     "3.14"
+let _ = format!("{x:08b}");              // Binary padded: "00101010"
+let _ = format!("{x:x} / {x:#X}");       // Hex:           "2a / 0x2A"
+let _ = format!("{x:&gt;6} | {x:0&gt;5}");     // Width/align:   "    42 | 00042"
+
+// Quick whole-file helpers
+let text: String = fs::read_to_string("input.txt")?;
+fs::write("output.txt", format!("len={}\n", text.len()))?;
+
+// Streaming large files line-by-line without loading everything into RAM
+let file = File::open("large.log")?;
+for line in BufReader::new(file).lines() {
+    let line = line?;
+    if line.contains("ERROR") {
+        println!("{line}");
+    }
+}</code></pre>
+</div>
+</div>
+
+<!-- ==================== COMMON PITFALLS & BORROW-CHECKER TRAPS ==================== -->
+<div class="section-title" id="sec-pitfalls"><span class="icon">&#128165;</span> Common Pitfalls &amp; Borrow-Checker Traps</div>
+<p class="section-intro">Rust eliminates memory corruption, but unsigned underflow, runtime borrow panics, mutex deadlocks, and eager evaluation still bite both beginners and experienced developers.</p>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">usize underflow in reverse loops &amp; 0..n - 1</span>
+  <span class="severity bug">Panic / Wrap</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">let v: Vec&lt;i32&gt; = vec![];
+let n = v.len();                         // 0usize
+
+// BAD: panics in debug, wraps to usize::MAX in release!
+// for i in 0..n - 1 { ... }
+// let mut i = n - 1; while i &gt;= 0 { i -= 1; }
+
+// FIX 1: saturating_sub for bounded ranges
+for i in 0..n.saturating_sub(1) {
+    let _ = v[i];
+}
+
+// FIX 2: use .rev() instead of manual decrement
+for i in (0..n).rev() {
+    let _ = v[i];
+}
+
+// FIX 3: windows(2) for adjacent pairs (safe on empty/1-elem)
+for w in v.windows(2) {
+    let _ = (w[0], w[1]);
+}</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">Holding RefCell borrow across recursive calls</span>
+  <span class="severity bug">Runtime Panic</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::cell::RefCell;
+
+fn visit(cell: &amp;RefCell&lt;Vec&lt;i32&gt;&gt;, depth: usize) {
+    // BAD: RefMut stays alive across recursive call -&gt; BorrowMutError panic!
+    // let mut v = cell.borrow_mut();
+    // v.push(depth as i32);
+    // if depth &gt; 0 { visit(cell, depth - 1); }
+
+    // FIX: keep borrow guards in minimal blocks or drop() before recursing
+    {
+        cell.borrow_mut().push(depth as i32);
+    }                                    // RefMut dropped here!
+    if depth &gt; 0 {
+        visit(cell, depth - 1);
+    }
+}</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">MutexGuard deadlock &amp; temporary lifetime trap</span>
+  <span class="severity bug">Deadlock</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::sync::Mutex;
+
+let m = Mutex::new(Some(42));
+
+// BAD 1: std::sync::Mutex is NOT re-entrant -&gt; deadlocks same thread!
+// let g1 = m.lock().unwrap();
+// let g2 = m.lock().unwrap();
+
+// BAD 2: Temporary MutexGuard in `if let` / `match` lives for the ENTIRE block!
+// if let Some(val) = *m.lock().unwrap() {
+//     *m.lock().unwrap() = Some(val + 1); // DEADLOCK: first guard still alive!
+// }
+
+// FIX: extract the value into a `let` statement so the temporary guard drops first
+let val = *m.lock().unwrap();            // guard drops at semicolon!
+if let Some(v) = val {
+    *m.lock().unwrap() = Some(v + 1);    // OK
+}</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">Mutating a Vec or HashMap while iterating</span>
+  <span class="severity subtle">Compile Error</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::collections::HashMap;
+
+let mut v = vec![1, 2, 3, 4, 5];
+// BAD: `for &amp;x in &amp;v { if x % 2 == 0 { v.push(x); } }` -&gt; &amp;v and &amp;mut v conflict
+
+// FIX 1: Filter in place with retain()
+v.retain(|&amp;x| x % 2 != 0);              // [1, 3, 5]
+
+// FIX 2: Mutate elements in place with iter_mut()
+for x in &amp;mut v { *x *= 2; }
+
+// FIX 3: Index loop when pushing new items (captures initial len)
+for i in 0..v.len() {
+    if v[i] &gt; 5 { v.push(v[i] - 1); }
+}
+
+// FIX 4: For HashMap, use retain() or collect keys to modify first
+let mut map = HashMap::from([("a", 1), ("b", 2)]);
+let keys: Vec&lt;_&gt; = map.keys().copied().collect();
+for k in keys {
+    map.entry(k).and_modify(|val| *val += 10);
+}</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">unwrap_or(expensive()) evaluates eagerly</span>
+  <span class="severity subtle">Hidden Cost</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">fn build_default() -&gt; Vec&lt;i32&gt; {
+    vec![0; 10_000]                      // allocates even if never used!
+}
+
+let cached = Some(vec![1, 2, 3]);
+
+// BAD: build_default() runs BEFORE unwrap_or even sees Some(...)!
+let _a = cached.clone().unwrap_or(build_default());
+
+// FIX: unwrap_or_else takes a closure and only runs on None / Err
+let _b = cached.unwrap_or_else(build_default);
+
+// Same rule applies to ok_or(format!(...)) vs ok_or_else(|| format!(...))
+// and map.entry(k).or_insert(expensive()) vs or_insert_with(expensive)</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">UTF-8 byte slicing &amp; redundant String lookup alloc</span>
+  <span class="severity subtle">Panic / Alloc</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::collections::HashMap;
+
+// 1. String slicing uses BYTE offsets, not character indices!
+let s = "caf\u{00e9}";                   // &apos;\u{00e9}&apos; is 2 UTF-8 bytes (bytes 3..5)
+// let bad = &amp;s[0..4];                   // PANIC: byte index 4 is not a char boundary!
+let first_char = s.chars().next();       // Some(&apos;c&apos;)
+let prefix: String = s.chars().take(4).collect(); // "caf\u{00e9}"
+let _ = (first_char, prefix);
+
+// 2. HashMap&lt;String, V&gt;::get accepts &amp;str directly via Borrow&lt;str&gt;
+let mut scores: HashMap&lt;String, i32&gt; = HashMap::new();
+scores.insert(String::from("alice"), 100);
+
+// BAD: allocates a temporary String just to look up a key
+let _slow = scores.get(&amp;String::from("alice"));
+
+// FIX: pass &amp;str directly with zero allocation
+let _fast = scores.get("alice");</code></pre>
+</div>
+</div>
+
+<!-- ==================== IDIOMATIC RUST & BEST PRACTICES ==================== -->
+<div class="section-title" id="sec-practices"><span class="icon">&#127919;</span> Idiomatic Rust &amp; Best Practices</div>
+<p class="section-intro">Writing idiomatic Rust means working with the borrow checker instead of fighting it: borrow the most general slice types, move values cleanly out of mutable references, and encode invariants in the type system.</p>
+
+<div class="card" style="grid-column:1/-1">
+<div class="card-header">
+  <span class="card-title">Key Points</span>
+</div>
+<div class="card-body">
+<div class="note">
+<b>Borrow Slices, Not Containers:</b> Accept <code>&amp;[T]</code> instead of <code>&amp;Vec&lt;T&gt;</code>, <code>&amp;str</code> instead of <code>&amp;String</code>, and <code>&amp;Path</code> instead of <code>&amp;PathBuf</code>. Deref coercion handles the conversion transparently and avoids forcing callers to allocate.
+<br><br><b>Avoid Unnecessary <code>.clone()</code>:</b> When extracting owned data from <code>&amp;mut self</code> or state enums, reach for <code>std::mem::take</code>, <code>std::mem::replace</code>, or <code>Option::take</code> before cloning.
+<br><br><b>Make Illegal States Unrepresentable:</b> Use enums for mutually exclusive states and newtype structs (<code>struct UserId(u64)</code>) so distinct IDs or units cannot be accidentally swapped.
+<br><br><b>Run Tooling Early:</b> <code>cargo clippy</code> catches non-idiomatic patterns, eager <code>unwrap_or</code>, redundant clones, and subtle logic bugs; <code>cargo fmt</code> keeps style uniform.
+</div>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">Accept &amp;[T] and &amp;str, Not &amp;Vec&lt;T&gt; / &amp;String</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// BAD: forces callers with arrays, slices, or &amp;str to allocate
+// fn count_vowels(s: &amp;String) -&gt; usize { ... }
+// fn max_val(v: &amp;Vec&lt;i32&gt;) -&gt; Option&lt;i32&gt; { ... }
+
+// GOOD: works for String, &amp;str, Cow&lt;str&gt;, Box&lt;str&gt;
+fn count_vowels(s: &amp;str) -&gt; usize {
+    s.chars().filter(|c| "aeiouAEIOU".contains(*c)).count()
+}
+
+// GOOD: works for Vec&lt;i32&gt;, [i32; N], &amp;[i32], sub-slices
+fn max_val(xs: &amp;[i32]) -&gt; Option&lt;i32&gt; {
+    xs.iter().copied().max()
+}
+
+let s = String::from("hello");
+let v = vec![3, 7, 2];
+assert_eq!(count_vowels(&amp;s), 2);
+assert_eq!(count_vowels("world"), 1);
+assert_eq!(max_val(&amp;v), Some(7));
+assert_eq!(max_val(&amp;[1, 9, 4]), Some(9));</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">Move Out of &amp;mut with mem::take / mem::replace</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">use std::mem;
+
+enum State {
+    Active { buf: Vec&lt;u8&gt; },
+    Done,
+}
+
+impl State {
+    // Move `buf` out of &amp;mut self with ZERO cloning!
+    fn finish(&amp;mut self) -&gt; Option&lt;Vec&lt;u8&gt;&gt; {
+        // mem::replace swaps in State::Done and returns the old State
+        match mem::replace(self, State::Done) {
+            State::Active { buf } =&gt; Some(buf),
+            State::Done =&gt; None,
+        }
+    }
+}
+
+// mem::take swaps in T::default() (e.g., empty Vec / String / None)
+let mut pending = vec![1, 2, 3];
+let batch = mem::take(&amp;mut pending);     // batch = [1, 2, 3], pending = []
+assert!(pending.is_empty());
+assert_eq!(batch.len(), 3);</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">Prefer let-else, ?, and Iterator Chains</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Flatten nested matches using let-else and ?
+fn parse_kv(line: &amp;str) -&gt; Option&lt;(&amp;str, i32)&gt; {
+    let Some((k, v)) = line.split_once(&apos;=&apos;) else {
+        return None;
+    };
+    let num: i32 = v.trim().parse().ok()?;
+    Some((k.trim(), num))
+}
+
+// Prefer iterator chains over index loops (eliminates bounds checks)
+fn sum_even_squares(xs: &amp;[i32]) -&gt; i64 {
+    xs.iter()
+        .copied()
+        .filter(|x| x % 2 == 0)
+        .map(|x| (x as i64) * (x as i64))
+        .sum()
+}
+
+assert_eq!(parse_kv("timeout = 30"), Some(("timeout", 30)));
+assert_eq!(sum_even_squares(&amp;[1, 2, 3, 4]), 20);</code></pre>
+</div>
+</div>
+
+<div class="card">
+<div class="card-header">
+  <span class="card-title">Zero-Cost Type Safety, Clippy &amp; Unit Tests</span>
+</div>
+<div class="card-body">
+<pre><code class="language-rust">// Newtype pattern: zero runtime overhead, prevents swapping IDs
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+struct UserId(u64);
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+struct OrderId(u64);
+
+// #[must_use] warns callers who silently ignore a return value
+#[must_use = "the validated token must be used or checked"]
+fn create_order(user: UserId, order: OrderId) -&gt; (UserId, OrderId) {
+    (user, order)
+}
+
+// Built-in unit tests live right next to the code (compiled only under `cargo test`)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn order_preserves_ids() {
+        let pair = create_order(UserId(1), OrderId(99));
+        assert_eq!(pair.0, UserId(1));
+    }
+}
+// Essential CLI workflow:
+// cargo fmt --check &amp;&amp; cargo clippy --all-targets -- -D warnings &amp;&amp; cargo test</code></pre>
+</div>
+</div>
+
+</div>
